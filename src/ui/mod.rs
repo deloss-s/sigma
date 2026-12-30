@@ -1,0 +1,13 @@
+pub mod app;
+pub mod canvas;
+pub mod commands;
+mod home;
+mod left;
+mod menus;
+mod paint;
+mod picker;
+mod right;
+mod textedit;
+pub mod theme;
+mod toolbar;
+mod widgets;

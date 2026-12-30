@@ -1,0 +1,490 @@
+//! Drives the whole window with a mouse and a keyboard, without a screen.
+//! `SIGMA_SHOTS=<folder>` keeps pictures of every step.
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use sigma::model::*;
+use sigma::ui::app::{App, Tab};
+
+type H = Harness<'static, App>;
+
+const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
+
+fn start(name: &str) -> H {
+    // Every test runs in a process of its own thread, but the settings are one folder for all.
+    static DIR: std::sync::Once = std::sync::Once::new();
+    DIR.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("sigma-test-{}", std::process::id()));
+        // SAFETY: called once, before any test reads the environment.
+        unsafe { std::env::set_var("SIGMA_DATA", dir) };
+    });
+    let _ = name;
+    let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(s) = &mut setup {
+        sigma::gpu_setup::with_limits(s);
+    }
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_pixels_per_point(2.0)
+        .with_step_dt(1.0 / 60.0)
+        .with_theme(egui::Theme::Light)
+        .wgpu_setup(setup)
+        .build_eframe(|cc| App::new(cc));
+    h.run_steps(2);
+    h.key_press_modifiers(CMD, Key::N);
+    h.run_steps(3);
+    assert!(h.state().active.is_some());
+    h
+}
+
+fn tab(h: &mut H) -> &mut Tab {
+    h.state_mut().tab().expect("a file is open")
+}
+fn one(h: &mut H) -> Node {
+    let t = tab(h);
+    assert_eq!(t.ed.sel.len(), 1, "one object is selected");
+    t.ed.doc.node(t.ed.sel[0]).as_ref().clone()
+}
+/// Page coordinates to the window.
+fn at(h: &mut H, x: f64, y: f64) -> Pos2 {
+    let t = tab(h);
+    t.canvas.to_screen(t.canvas.view(&t.ed), kurbo::Point::new(x, y))
+}
+fn moved(h: &mut H, p: Pos2) {
+    h.event(Event::PointerMoved(p));
+    h.step();
+}
+fn button(h: &mut H, p: Pos2, pressed: bool, modifiers: Modifiers) {
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers });
+    h.step();
+}
+fn drag_px(h: &mut H, a: Pos2, b: Pos2, m: Modifiers) {
+    h.event(Event::ModifiersChanged(m));
+    h.event(Event::PointerMoved(a));
+    h.step();
+    button(h, a, true, m);
+    for i in 1..=4 {
+        moved(h, a + (b - a) * (i as f32 / 4.0));
+    }
+    button(h, b, false, m);
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+}
+fn drag(h: &mut H, a: (f64, f64), b: (f64, f64)) {
+    let (a, b) = (at(h, a.0, a.1), at(h, b.0, b.1));
+    drag_px(h, a, b, Modifiers::NONE);
+}
+fn click(h: &mut H, x: f64, y: f64) {
+    let p = at(h, x, y);
+    click_px(h, p);
+}
+fn click_px(h: &mut H, p: Pos2) {
+    moved(h, p);
+    button(h, p, true, Modifiers::NONE);
+    button(h, p, false, Modifiers::NONE);
+    h.run_steps(2);
+    // So that the next click is not the second half of a double click.
+    for _ in 0..25 {
+        h.step();
+    }
+}
+fn double(h: &mut H, x: f64, y: f64) {
+    let p = at(h, x, y);
+    moved(h, p);
+    for _ in 0..2 {
+        button(h, p, true, Modifiers::NONE);
+        button(h, p, false, Modifiers::NONE);
+    }
+    h.run_steps(2);
+}
+fn key(h: &mut H, m: Modifiers, k: Key) {
+    h.key_press_modifiers(m, k);
+    h.run_steps(3);
+}
+fn write(h: &mut H, s: &str) {
+    for c in s.chars() {
+        h.event(Event::Text(c.to_string()));
+        h.step();
+    }
+    h.run_steps(2);
+}
+/// A control of the panels by its name.
+fn press(h: &mut H, label: &str) {
+    let p = h.get_by_label(label).rect().center();
+    click_px(h, p);
+}
+fn field(h: &mut H, label: &str, value: &str) {
+    let p = h.get_by_role_and_label(egui::accesskit::Role::TextInput, label).rect().center();
+    click_px(h, p);
+    key(h, CMD, Key::A);
+    write(h, value);
+    key(h, Modifiers::NONE, Key::Enter);
+}
+fn shot(h: &mut H, name: &str) {
+    if let Some(dir) = std::env::var_os("SIGMA_SHOTS") {
+        h.run_steps(2);
+        h.render().expect("a picture").save(std::path::Path::new(&dir).join(format!("{name}.png"))).unwrap();
+    }
+}
+fn rect(h: &mut H, a: (f64, f64), b: (f64, f64)) -> Id {
+    key(h, Modifiers::NONE, Key::R);
+    drag(h, a, b);
+    one(h).id
+}
+
+#[test]
+fn shapes_are_drawn_moved_and_undone() {
+    let mut h = start("shapes");
+    let id = rect(&mut h, (0.0, 0.0), (120.0, 80.0));
+    let n = one(&mut h);
+    assert_eq!((n.x, n.y, n.w, n.h), (0.0, 0.0, 120.0, 80.0));
+    shot(&mut h, "1-rect");
+    drag(&mut h, (60.0, 40.0), (160.0, 90.0));
+    assert_eq!((one(&mut h).x, one(&mut h).y), (100.0, 50.0));
+    // The corner on the bottom right.
+    drag(&mut h, (220.0, 130.0), (260.0, 190.0));
+    let n = one(&mut h);
+    assert_eq!((n.x, n.y, n.w, n.h), (100.0, 50.0, 160.0, 140.0));
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(one(&mut h).w, 120.0);
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(one(&mut h).x, 0.0);
+    key(&mut h, CMD, Key::Z);
+    assert!(!tab(&mut h).ed.doc.has(id));
+    key(&mut h, CMD | Modifiers::SHIFT, Key::Z);
+    assert!(tab(&mut h).ed.doc.has(id));
+    click(&mut h, 50.0, 40.0);
+    key(&mut h, Modifiers::NONE, Key::ArrowRight);
+    key(&mut h, Modifiers::SHIFT, Key::ArrowDown);
+    assert_eq!((one(&mut h).x, one(&mut h).y), (1.0, 10.0));
+    key(&mut h, Modifiers::NONE, Key::Num5);
+    assert_eq!(one(&mut h).opacity, 0.5);
+    key(&mut h, CMD, Key::D);
+    assert_ne!(one(&mut h).id, id);
+    key(&mut h, Modifiers::NONE, Key::Backspace);
+    let t = tab(&mut h);
+    assert_eq!(t.ed.doc.children(t.ed.page).len(), 1);
+}
+
+#[test]
+fn panels_change_the_selection() {
+    let mut h = start("panels");
+    rect(&mut h, (0.0, 0.0), (120.0, 80.0));
+    field(&mut h, "W", "100*2");
+    field(&mut h, "X", "-30");
+    field(&mut h, "Corner radius", "12");
+    field(&mut h, "Hex color", "ff8800");
+    press(&mut h, "Add stroke");
+    press(&mut h, "Add effect");
+    let n = one(&mut h);
+    assert_eq!((n.w, n.x, n.radii), (200.0, -30.0, [12.0; 4]));
+    assert_eq!(n.fills[0].color().to_hex(), "FF8800");
+    assert_eq!((n.strokes.len(), n.effects.len()), (1, 1));
+    shot(&mut h, "2-panel");
+    press(&mut h, "Open color of Fill(0)");
+    shot(&mut h, "3-picker");
+    let r = h.get_by_label("Saturation and brightness").rect();
+    drag_px(&mut h, r.center(), r.right_top() + vec2(-2.0, 2.0), Modifiers::NONE);
+    let c = one(&mut h).fills[0].color();
+    assert!(c.r > 0.95 && c.b < 0.05, "{c:?}");
+    press(&mut h, "Linear gradient");
+    assert!(matches!(one(&mut h).fills[0].kind, PaintKind::Gradient(_)));
+    shot(&mut h, "4-gradient");
+    // One step back in the history for one drag of the mouse.
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    key(&mut h, CMD, Key::Z);
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(one(&mut h).fills[0].color().to_hex(), "FF8800");
+}
+
+#[test]
+fn texts_are_typed_and_styled() {
+    let mut h = start("text");
+    key(&mut h, Modifiers::NONE, Key::T);
+    click(&mut h, 0.0, 0.0);
+    write(&mut h, "Hello Мир vrt");
+    let n = one(&mut h);
+    assert_eq!(n.text().unwrap().text, "Hello Мир vrt");
+    assert!(n.w > 60.0 && n.h > 14.0, "{} {}", n.w, n.h);
+    key(&mut h, Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft);
+    key(&mut h, CMD, Key::B);
+    let n = one(&mut h);
+    let runs = &n.text().unwrap().runs;
+    assert_eq!((runs.len(), runs[0].style.weight, runs[1].style.weight, runs[1].len), (2, 400, 700, 3));
+    shot(&mut h, "5-text");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    field(&mut h, "Font size", "40");
+    let n = one(&mut h);
+    assert!(n.text().unwrap().runs.iter().all(|r| r.style.size == 40.0));
+    assert!(n.h > 40.0);
+    // An empty text goes away.
+    key(&mut h, Modifiers::NONE, Key::T);
+    click(&mut h, 0.0, 200.0);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    let t = tab(&mut h);
+    assert_eq!(t.ed.doc.children(t.ed.page).len(), 1);
+}
+
+#[test]
+fn frames_hold_and_lay_out_children() {
+    let mut h = start("frames");
+    key(&mut h, Modifiers::NONE, Key::F);
+    drag(&mut h, (0.0, 0.0), (400.0, 300.0));
+    let frame = one(&mut h).id;
+    let a = rect(&mut h, (20.0, 20.0), (80.0, 80.0));
+    let b = rect(&mut h, (120.0, 20.0), (180.0, 60.0));
+    assert_eq!(tab(&mut h).ed.doc.parent(a), frame);
+    drag(&mut h, (150.0, 40.0), (-100.0, 40.0));
+    assert_ne!(tab(&mut h).ed.doc.parent(b), frame);
+    drag(&mut h, (-100.0, 40.0), (150.0, 40.0));
+    assert_eq!(tab(&mut h).ed.doc.parent(b), frame);
+    shot(&mut h, "6-frame");
+    tab(&mut h).ed.sel = vec![frame];
+    key(&mut h, Modifiers::SHIFT, Key::A);
+    let t = tab(&mut h);
+    assert!(t.ed.doc.node(frame).layout.is_some());
+    field(&mut h, "Gap", "50");
+    let d = &tab(&mut h).ed.doc;
+    assert_eq!(d.node(b).x - (d.node(a).x + d.node(a).w), 50.0);
+    shot(&mut h, "7-auto-layout");
+    key(&mut h, CMD | Modifiers::ALT, Key::K);
+    assert_eq!(tab(&mut h).ed.doc.node(frame).role, Role::Component);
+    press(&mut h, "Assets");
+    h.run_steps(6);
+    shot(&mut h, "8-assets");
+    let name = tab(&mut h).ed.doc.node(frame).name.clone();
+    press(&mut h, &format!("Component {name}"));
+    let copy = one(&mut h);
+    assert_eq!(copy.role, Role::Instance(frame));
+    tab(&mut h).ed.doc.node_mut(a).fills = vec![Paint::solid(Color::hex(0x00ff00))];
+    h.run_steps(3);
+    let d = &tab(&mut h).ed.doc;
+    assert_eq!(d.node(d.children(copy.id)[0]).fills[0].color(), Color::hex(0x00ff00));
+}
+
+#[test]
+fn layers_are_named_grouped_and_moved() {
+    let mut h = start("layers");
+    let a = rect(&mut h, (0.0, 0.0), (50.0, 50.0));
+    let b = rect(&mut h, (100.0, 0.0), (150.0, 50.0));
+    tab(&mut h).ed.doc.node_mut(a).name = "first".into();
+    tab(&mut h).ed.doc.node_mut(b).name = "second".into();
+    let page = tab(&mut h).ed.page;
+    tab(&mut h).ed.doc.node_mut(page).name = "页面 한국어 ↩ ภาษา".into();
+    h.run_steps(2);
+    let (pa, pb) = (h.get_by_label("Layer first").rect(), h.get_by_label("Layer second").rect());
+    assert!(pb.top() < pa.top());
+    drag_px(&mut h, pa.center(), pb.center_top() + vec2(0.0, 2.0), Modifiers::NONE);
+    let t = tab(&mut h);
+    assert_eq!(t.ed.doc.children(t.ed.page), [b, a]);
+    let p = h.get_by_label("Layer first").rect().center();
+    moved(&mut h, p);
+    for _ in 0..2 {
+        button(&mut h, p, true, Modifiers::NONE);
+        button(&mut h, p, false, Modifiers::NONE);
+    }
+    h.run_steps(2);
+    key(&mut h, CMD, Key::A);
+    write(&mut h, "renamed");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(tab(&mut h).ed.doc.node(a).name, "renamed");
+    key(&mut h, CMD, Key::A);
+    assert_eq!(tab(&mut h).ed.sel.len(), 2);
+    key(&mut h, CMD, Key::G);
+    let g = one(&mut h);
+    assert_eq!((g.w, g.children.len()), (150.0, 2));
+    double(&mut h, 25.0, 25.0);
+    assert_eq!(one(&mut h).id, a);
+    shot(&mut h, "9-group");
+    press(&mut h, "Add page");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert_eq!(tab(&mut h).ed.doc.pages.len(), 2);
+    let t = tab(&mut h);
+    assert!(t.ed.doc.children(t.ed.page).is_empty());
+}
+
+#[test]
+fn the_pen_draws_and_edits_paths() {
+    let mut h = start("pen");
+    key(&mut h, Modifiers::NONE, Key::P);
+    click(&mut h, 0.0, 0.0);
+    click(&mut h, 100.0, 0.0);
+    drag(&mut h, (100.0, 100.0), (60.0, 140.0));
+    click(&mut h, 0.0, 0.0);
+    shot(&mut h, "10-pen");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    let n = one(&mut h);
+    let Kind::Vector { paths, .. } = &n.kind else { panic!("{:?}", n.kind) };
+    assert_eq!((paths.len(), paths[0].pts.len(), paths[0].closed), (1, 3, true));
+    let (x, w) = (n.x, n.w);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(tab(&mut h).canvas.vec.is_some());
+    drag(&mut h, (100.0, 0.0), (200.0, 0.0));
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    let n = one(&mut h);
+    assert!(n.x == x && n.w > w + 50.0, "{} {}", n.x, n.w);
+}
+
+#[test]
+fn copies_booleans_and_files() {
+    let mut h = start("files");
+    rect(&mut h, (0.0, 0.0), (100.0, 100.0));
+    key(&mut h, Modifiers::NONE, Key::O);
+    drag(&mut h, (50.0, 50.0), (150.0, 150.0));
+    key(&mut h, CMD, Key::A);
+    key(&mut h, Modifiers::ALT | Modifiers::SHIFT, Key::S);
+    let b = one(&mut h);
+    assert_eq!(b.kind, Kind::Boolean(BoolOp::Subtract));
+    shot(&mut h, "11-boolean");
+    h.event(Event::Copy);
+    h.run_steps(2);
+    let text = h.state().shared.clip.as_ref().unwrap().text.clone();
+    h.event(Event::Paste(text));
+    h.run_steps(2);
+    assert_ne!(one(&mut h).id, b.id);
+    h.event(Event::Paste("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\"><circle cx=\"20\" cy=\"20\" r=\"20\" fill=\"red\"/></svg>".into()));
+    h.run_steps(2);
+    assert_eq!(one(&mut h).w, 40.0);
+    // The file is written by itself.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while tab(&mut h).ed.dirty() || tab(&mut h).ed.path.is_none() {
+        assert!(std::time::Instant::now() < until, "not saved");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        h.step();
+    }
+    let path = tab(&mut h).ed.path.clone().unwrap();
+    let nodes = tab(&mut h).ed.doc.nodes.len();
+    assert_eq!(sigma::io::open(&path).unwrap().nodes.len(), nodes);
+    key(&mut h, CMD, Key::W);
+    assert!(h.state().tabs.is_empty());
+    h.run_steps(8);
+    shot(&mut h, "12-home");
+    let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+    press(&mut h, &format!("File {name}"));
+    assert_eq!(tab(&mut h).ed.doc.nodes.len(), nodes);
+}
+
+#[test]
+fn menus_search_and_themes() {
+    let mut h = start("menus");
+    let id = rect(&mut h, (0.0, 0.0), (120.0, 80.0));
+    let p = at(&mut h, 60.0, 40.0);
+    moved(&mut h, p);
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    h.run_steps(3);
+    shot(&mut h, "20-context");
+    press(&mut h, "Frame selection");
+    let f = one(&mut h);
+    assert!(f.is_frame() && f.children == [id]);
+    key(&mut h, CMD, Key::K);
+    write(&mut h, "zoom to sel");
+    shot(&mut h, "21-actions");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    let t = tab(&mut h);
+    assert!(t.canvas.view(&t.ed).zoom > 1.0);
+    press(&mut h, "Main menu");
+    h.run_steps(3);
+    press(&mut h, "Object");
+    h.run_steps(3);
+    shot(&mut h, "22-menu");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    let ctx = h.ctx.clone();
+    h.state_mut().run(sigma::ui::commands::Cmd::Theme, &ctx);
+    h.state_mut().run(sigma::ui::commands::Cmd::Rulers, &ctx);
+    h.run_steps(3);
+    shot(&mut h, "23-dark");
+    h.state_mut().run(sigma::ui::commands::Cmd::Theme, &ctx);
+    h.state_mut().run(sigma::ui::commands::Cmd::Rulers, &ctx);
+    h.state_mut().run(sigma::ui::commands::Cmd::Shortcuts, &ctx);
+    h.run_steps(3);
+    shot(&mut h, "24-shortcuts");
+}
+
+#[test]
+fn colors_come_from_the_canvas_and_objects_turn() {
+    let mut h = start("pick");
+    rect(&mut h, (0.0, 0.0), (100.0, 100.0));
+    field(&mut h, "Hex color", "3366cc");
+    rect(&mut h, (150.0, 0.0), (250.0, 100.0));
+    press(&mut h, "Open color of Fill(0)");
+    press(&mut h, "Pick a color from the canvas");
+    click(&mut h, 50.0, 50.0);
+    assert_eq!(one(&mut h).fills[0].color().to_hex(), "3366CC");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    field(&mut h, "Rotation", "45");
+    let n = one(&mut h);
+    assert_eq!((n.rotation, n.x), (45.0, 150.0));
+    let b = tab(&mut h).ed.bounds().unwrap();
+    assert!((b.width() - 141.42).abs() < 0.1);
+    // Outside of a corner the pointer turns the object.
+    field(&mut h, "Rotation", "0");
+    drag(&mut h, (260.0, 110.0), (260.0, -10.0));
+    let r = one(&mut h).rotation;
+    assert!((r + 90.0).abs() < 3.0, "{r}");
+    shot(&mut h, "25-turned");
+}
+
+#[test]
+fn pictures_are_pasted_and_shapes_keep_their_kind() {
+    let mut h = start("picture");
+    h.event(Event::PasteImage(std::sync::Arc::new(egui::ColorImage::filled([60, 40], egui::Color32::RED))));
+    h.run_steps(2);
+    let n = one(&mut h);
+    assert!(matches!(n.fills[0].kind, PaintKind::Image { .. }));
+    assert_eq!((n.w, n.h), (60.0, 40.0));
+    // Looking at the points of a shape leaves it a shape.
+    let id = rect(&mut h, (100.0, 100.0), (200.0, 200.0));
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(tab(&mut h).canvas.vec.is_some());
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert_eq!(tab(&mut h).ed.doc.node(id).kind, Kind::Rect);
+    // Alt makes a copy of what is dragged.
+    let (a, b) = (at(&mut h, 150.0, 150.0), at(&mut h, 150.0, 0.0));
+    drag_px(&mut h, a, b, Modifiers::ALT);
+    assert_ne!(one(&mut h).id, id);
+    assert_eq!(tab(&mut h).ed.doc.node(id).y, 100.0);
+    // A frame around everything that the mouse touches.
+    drag(&mut h, (-150.0, -150.0), (220.0, 220.0));
+    assert_eq!(tab(&mut h).ed.sel.len(), 3);
+    shot(&mut h, "26-many");
+}
+
+#[test]
+fn big_files_stay_fast() {
+    let mut h = start("big");
+    let t = tab(&mut h);
+    let page = t.ed.page;
+    for i in 0..100 {
+        let at = kurbo::Point::new((i % 10) as f64 * 420.0, (i / 10) as f64 * 320.0);
+        let mut f = Node::new(Kind::Frame, &format!("Card {i}"), kurbo::Rect::from_origin_size(at, (400.0, 300.0)));
+        f.fills = vec![Paint::solid(Color::WHITE)];
+        let f = t.ed.doc.insert(f, page, None);
+        for j in 0..50 {
+            let at = kurbo::Point::new((j % 10) as f64 * 38.0 + 10.0, (j / 10) as f64 * 55.0 + 10.0);
+            let r = kurbo::Rect::from_origin_size(at, (32.0, 40.0));
+            let mut n = if j % 2 == 0 { Node::new(Kind::Rect, "r", r) } else { Node::new(Kind::Text(TextData::new("Text", TextStyle::default())), "t", r) };
+            n.fills = vec![Paint::solid(Color::hex(0x336699 + j * 1000))];
+            n.radii = [6.0; 4];
+            t.ed.doc.insert(n, f, None);
+        }
+    }
+    h.run_steps(5);
+    key(&mut h, Modifiers::SHIFT, Key::Num1);
+    shot(&mut h, "27-big");
+    let (a, b) = (at(&mut h, 20.0, -15.0), at(&mut h, 900.0, 900.0));
+    moved(&mut h, a);
+    button(&mut h, a, true, Modifiers::NONE);
+    let n = 60;
+    let t0 = std::time::Instant::now();
+    for i in 0..n {
+        moved(&mut h, a + (b - a) * (i as f32 / n as f32));
+    }
+    let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+    button(&mut h, b, false, Modifiers::NONE);
+    println!("a frame of a drag among 5000 objects takes {ms:.1} ms");
+    assert!(ms < 60.0, "{ms} ms");
+}

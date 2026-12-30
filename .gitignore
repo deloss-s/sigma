@@ -1,0 +1,4 @@
+/target/
+/installers/
+.DS_Store
+.env

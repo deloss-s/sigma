@@ -1,0 +1,25 @@
+#![windows_subsystem = "windows"]
+
+#[cfg(target_os = "macos")]
+mod mac;
+
+fn main() -> eframe::Result {
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Sigma")
+        // An empty icon keeps the one of the bundle in the Dock.
+        .with_icon(egui::IconData::default())
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([900.0, 560.0])
+        .with_fullsize_content_view(true)
+        .with_titlebar_shown(false)
+        .with_title_shown(false)
+        .with_drag_and_drop(true);
+    let options = eframe::NativeOptions { viewport, wgpu_options: sigma::gpu_setup::configuration(), ..Default::default() };
+    let files = std::env::args_os().skip(1).map(std::path::PathBuf::from).filter(|p| p.is_file());
+    sigma::inbox::put(files);
+    let app: eframe::AppCreator = Box::new(|cc| Ok(Box::new(sigma::ui::app::App::new(cc))));
+    #[cfg(target_os = "macos")]
+    return mac::run(options, app);
+    #[cfg(not(target_os = "macos"))]
+    eframe::run_native("Sigma", options, app)
+}
