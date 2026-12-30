@@ -12,7 +12,7 @@ macOS on Apple Silicon only for now.
 - **Canvas.** Pan and zoom, rulers and guides, pixel grid, layout guides, snapping to objects and pixels, distances with ⌥.
 - **Objects.** Frames, groups, rectangles, ellipses, polygons, stars, lines, arrows, pictures, text, pen and pencil. Move, resize, rotate, scale, flip, align, distribute, tidy up, round corners, masks.
 - **Paths.** Points and curves can be edited. Union, subtract, intersect and exclude stay editable; flatten and outline stroke make plain paths.
-- **Looks.** Several fills and strokes on one object: solid colors, linear, radial, angular and diamond gradients, pictures. Shadows, layer and background blur, blend modes, dashes, arrow heads, an eyedropper.
+- **Looks.** Several fills and strokes on one object: solid colors, linear, radial and angular gradients, pictures. Shadows, layer and background blur, blend modes, dashes, arrow heads, an eyedropper.
 - **Text.** Any font of the system, styles for parts of a text, alignment, line height and spacing.
 - **Layout.** Auto layout with wrapping, fixed, hug and fill sizes, gaps and padding; constraints in ordinary frames.
 - **Components.** Main components and their instances, with changes of an instance kept.

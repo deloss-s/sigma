@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 CI=true
 export MACOSX_DEPLOYMENT_TARGET=12.0
+# Keeps the name of the user out of the program.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 mkdir -p installers
