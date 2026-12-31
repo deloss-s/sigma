@@ -48,13 +48,15 @@ pub struct Tab {
     pub left: Left,
     pub picker: Option<Picker>,
     pub saving: bool,
+    /// Where to put the file on the first page once it is written.
+    folder: Option<String>,
     /// Do not try again before the document changes.
     failed: u64,
 }
 
 impl Tab {
     fn new(doc: Doc, path: Option<PathBuf>) -> Self {
-        Tab { ed: Editor::new(doc, path), canvas: Canvas::default(), left: Left::default(), picker: None, saving: false, failed: 0 }
+        Tab { ed: Editor::new(doc, path), canvas: Canvas::default(), left: Left::default(), picker: None, saving: false, folder: None, failed: 0 }
     }
     pub fn name(&self) -> String {
         self.ed.path.as_ref().and_then(|p| p.file_stem()).map_or("Untitled".into(), |s| s.to_string_lossy().into_owned())
@@ -73,6 +75,8 @@ pub struct App {
     panels: bool,
     actions: Option<String>,
     shortcuts: bool,
+    /// Of the Figma files opened so far. A paste from Figma only names its pictures.
+    pictures: crate::figma::Pictures,
 }
 
 impl App {
@@ -98,6 +102,7 @@ impl App {
             panels: true,
             actions: None,
             shortcuts: false,
+            pictures: Default::default(),
         }
     }
 
@@ -160,6 +165,9 @@ impl App {
             if new {
                 self.shared.settings.remember(&path);
             }
+            if let Some(f) = t.folder.take() {
+                self.shared.settings.put_in(&path, Some(&f));
+            }
             t.saving = true;
             let preview = self.shared.gpu.as_mut().and_then(|g| io::preview(g, &t.ed.doc));
             let (doc, uid, tx, ctx) = (t.ed.doc.clone(), t.ed.uid, self.saved.0.clone(), ctx.clone());
@@ -186,8 +194,7 @@ impl App {
             return self.shared.fail(format!("Cannot rename the file: {e}"));
         }
         t.ed.path = Some(new.clone());
-        self.shared.settings.recent.retain(|p| *p != old);
-        self.shared.settings.remember(&new);
+        self.shared.settings.moved(&old, &new);
     }
 
     /// Writes one document at once. Used when its tab closes and when the program ends.
@@ -221,6 +228,9 @@ impl App {
             Ok(()) => {
                 t.ed.saved_rev = t.ed.doc.rev;
                 self.shared.settings.remember(&path);
+                if let Some(f) = self.tabs[i].folder.take() {
+                    self.shared.settings.put_in(&path, Some(&f));
+                }
                 true
             }
             Err(e) => {
@@ -263,6 +273,7 @@ impl App {
                 continue;
             }
             match std::fs::read(p) {
+                Ok(b) if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("fig")) || crate::figma::is_fig(&b) => self.open_fig(p, &b),
                 Ok(b) => list.push((p.file_stem().map_or("Image".into(), |s| s.to_string_lossy().into_owned()), b)),
                 Err(e) => self.shared.fail(format!("Cannot open {}: {e}", p.display())),
             }
@@ -271,6 +282,82 @@ impl App {
             self.new_file();
         }
         self.import(list, at);
+    }
+
+    /// A Figma file becomes a new Sigma file in the drafts.
+    fn open_fig(&mut self, path: &Path, bytes: &[u8]) {
+        let name = path.file_stem().map_or("Figma".into(), |s| s.to_string_lossy().into_owned());
+        let (doc, pictures, notes) = match crate::figma::open(bytes) {
+            Ok(r) => r,
+            Err(e) => return self.shared.fail(format!("{name}: {e}")),
+        };
+        // Objects pasted before may have waited for these pictures.
+        for t in &mut self.tabs {
+            crate::figma::fill_in(&mut t.ed.doc, &pictures);
+        }
+        self.pictures.extend(pictures);
+        let mut t = Tab::new(doc, Some(io::free_path(&io::data_dir().join("Drafts"), &name, io::EXT)));
+        t.ed.saved_rev = 0;
+        t.folder = if self.active.is_none() { self.home.folder.clone() } else { None };
+        self.tabs.push(t);
+        let i = self.tabs.len() - 1;
+        self.active = Some(i);
+        self.save_now(i);
+        self.tell(&notes, false);
+    }
+
+    fn tell(&mut self, notes: &crate::figma::Notes, pasted: bool) {
+        let mut say = vec![];
+        if notes.pictures > 0 && pasted {
+            say.push("Figma does not copy pictures. To get them, save the file in Figma (File → Save local copy…) and open it here once.".to_owned());
+        }
+        if !notes.fonts.is_empty() {
+            say.push(format!("These fonts are not installed: {}. To keep the look, text in them came in as shapes.", notes.fonts.join(", ")));
+        }
+        if !say.is_empty() {
+            self.shared.say(say.join("\n"));
+        }
+    }
+
+    /// Objects copied in Figma. Says no if the clipboard holds something else.
+    pub fn paste_figma(&mut self, html: &str) -> bool {
+        let Some(bytes) = crate::figma::in_html(html) else { return false };
+        let Some(i) = self.active else { return true };
+        let mut pictures = self.pictures.clone();
+        for t in &self.tabs {
+            pictures.extend(t.ed.doc.images.iter().map(|(k, v)| (k.clone(), v.clone())));
+        }
+        let t = &mut self.tabs[i];
+        let ed = &mut t.ed;
+        let page = ed.page;
+        match crate::figma::paste(&mut ed.doc, &bytes, page, &pictures) {
+            Ok((ids, notes)) => {
+                crate::layout::settle(&mut ed.doc, page);
+                let view = t.canvas.visible(t.canvas.view(ed));
+                let b = ed.doc.bounds_of(&ids).unwrap_or(view);
+                // Small things go into the selected frame, whole screens next to the others.
+                let into = ed.paste_target();
+                let room = ed.doc.bounds(into);
+                let into = if into != page && b.width() <= room.width() && b.height() <= room.height() { into } else { page };
+                let middle = if into == page { view.center() } else { room.center() };
+                let d = middle - b.center();
+                let d = Vec2::new(d.x.round(), d.y.round());
+                for id in &ids {
+                    let n = ed.doc.node_mut(*id);
+                    (n.x, n.y) = (n.x + d.x, n.y + d.y);
+                    if into != page {
+                        ed.doc.reparent(*id, into, None);
+                    }
+                }
+                ed.sel = ids;
+                if b.width() > view.width() || b.height() > view.height() {
+                    t.canvas.show_rect(&mut t.ed, b + d, 1.0);
+                }
+                self.tell(&notes, true);
+            }
+            Err(e) => self.shared.fail(e),
+        }
+        true
     }
 
     fn import(&mut self, list: Vec<(String, Vec<u8>)>, at: Option<Point>) {
@@ -368,7 +455,7 @@ impl App {
             Cmd::New => return self.new_file(),
             Cmd::Open => {
                 let files = rfd::FileDialog::new()
-                    .add_filter("Sigma and pictures", &["sigma", "svg", "png", "jpg", "jpeg", "gif", "webp", "bmp"])
+                    .add_filter("Sigma, Figma and pictures", &["sigma", "fig", "svg", "png", "jpg", "jpeg", "gif", "webp", "bmp"])
                     .pick_files()
                     .unwrap_or_default();
                 return self.import_files(&files, None);
@@ -459,6 +546,9 @@ impl App {
             }
             Cmd::Paste | Cmd::PasteHere => {
                 // From a menu. The keys bring the text of the clipboard with them.
+                if self.paste_figma(&clipboard_html()) {
+                    return;
+                }
                 let text = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).unwrap_or_default();
                 self.paste(&text, cmd == Cmd::PasteHere);
             }
@@ -631,6 +721,7 @@ impl App {
                 t.canvas.tool = Tool::Move;
             }
         }
+        let keys = crate::inbox::take_pasted();
         self.shared.typing = ctx.text_edit_focused() || self.actions.is_some() || egui::Popup::is_any_open(ctx);
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).collect());
         if !dropped.is_empty() {
@@ -655,8 +746,11 @@ impl App {
         if self.tab().is_some_and(|t| t.canvas.text.is_some()) {
             return;
         }
+        // Before the text that may come with it.
+        let figma = keys && self.paste_figma(&clipboard_html());
         for e in ctx.input(|i| i.events.clone()) {
             match e {
+                Event::Paste(_) | Event::PasteImage(_) if figma => {}
                 Event::Copy => self.run(Cmd::Copy, ctx),
                 Event::Cut => self.run(Cmd::Cut, ctx),
                 Event::Paste(s) => self.paste(&s, false),
@@ -811,7 +905,8 @@ impl App {
 
     fn toast(&mut self, ctx: &egui::Context) {
         let Some((text, since, bad)) = &self.shared.toast else { return };
-        let life = Duration::from_secs(if *bad { 8 } else { 3 });
+        // Long enough to read it.
+        let life = Duration::from_secs(if *bad { 8 } else { 3 } + text.len() as u64 / 20);
         let age = since.elapsed();
         if age > life {
             self.shared.toast = None;
@@ -829,6 +924,10 @@ impl App {
             self.shared.toast = None;
         }
     }
+}
+
+fn clipboard_html() -> String {
+    arboard::Clipboard::new().ok().and_then(|mut c| c.get().html().ok()).unwrap_or_default()
 }
 
 pub fn apply_theme(ctx: &egui::Context, s: &Settings) {
@@ -870,8 +969,13 @@ impl eframe::App for App {
             if let Some(p) = open {
                 self.open_path(&p);
             }
+            let before = self.tabs.len();
             for c in cmds {
                 self.run(c, &ctx);
+            }
+            // What is made in a folder belongs there.
+            for t in self.tabs.iter_mut().skip(before).filter(|t| t.ed.path.is_none()) {
+                t.folder = self.home.folder.clone();
             }
         }
         self.quick_actions(&ctx);

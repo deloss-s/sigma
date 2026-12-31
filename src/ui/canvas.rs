@@ -1433,15 +1433,14 @@ impl Canvas {
         }
         // A lone point is no path.
         let mut empty = false;
-        if let Some(Kind::Vector { paths, .. }) = ed.doc.get(e.id).map(|n| &n.kind) {
-            if paths.iter().any(|x| x.pts.len() < 2) {
+        if let Some(Kind::Vector { paths, .. }) = ed.doc.get(e.id).map(|n| &n.kind)
+            && paths.iter().any(|x| x.pts.len() < 2) {
                 let n = ed.doc.node_mut(e.id);
                 if let Kind::Vector { paths, .. } = &mut n.kind {
                     paths.retain(|x| x.pts.len() > 1);
                     empty = paths.is_empty();
                 }
             }
-        }
         if empty {
             ed.doc.remove(e.id);
         } else if ed.doc.has(e.id) {

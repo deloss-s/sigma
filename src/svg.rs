@@ -401,9 +401,9 @@ fn path(doc: &mut Doc, p: &usvg::Path, parent: Id, t: Affine) {
     // From the space of the path to the unit square of the new node.
     let size = Vec2::new(n.w.max(1e-6), n.h.max(1e-6));
     let unit = Affine::scale_non_uniform(1.0 / size.x, 1.0 / size.y) * Affine::translate((-n.x, -n.y)) * t;
-    n.fills = p.fill().and_then(|f| paint(f.paint(), f.opacity().get(), unit)).into_iter().collect();
+    n.fills = p.fill().and_then(|f| paint(doc, f.paint(), f.opacity().get(), unit)).into_iter().collect();
     if let Some(s) = p.stroke() {
-        n.strokes = paint(s.paint(), s.opacity().get(), unit).into_iter().collect();
+        n.strokes = paint(doc, s.paint(), s.opacity().get(), unit).into_iter().collect();
         let k = t.determinant().abs().sqrt();
         n.stroke = Stroke {
             weight: s.width().get() as f64 * k,
@@ -426,7 +426,7 @@ fn path(doc: &mut Doc, p: &usvg::Path, parent: Id, t: Affine) {
     doc.insert(n, parent, None);
 }
 
-fn paint(p: &usvg::Paint, opacity: f32, unit: Affine) -> Option<Paint> {
+fn paint(doc: &mut Doc, p: &usvg::Paint, opacity: f32, unit: Affine) -> Option<Paint> {
     let color = |c: usvg::Color, a: f32| Color::from_bytes([c.red, c.green, c.blue, 255]).alpha(a);
     let stops = |g: &usvg::BaseGradient| g.stops().iter().map(|s| Stop { at: s.offset().get(), color: color(s.color(), s.opacity().get()) }).collect::<Vec<_>>();
     let gradient = |ty, from: Point, to: Point, stops| {
@@ -447,7 +447,38 @@ fn paint(p: &usvg::Paint, opacity: f32, unit: Affine) -> Option<Paint> {
             let c = Point::new(g.cx() as f64, g.cy() as f64);
             gradient(GradientType::Radial, t * c, t * (c + Vec2::new(g.r().get() as f64, 0.0)), stops(g))
         }
-        usvg::Paint::Pattern(_) => return None,
+        usvg::Paint::Pattern(p) => {
+            let mut out = photo(doc, p.root(), unit * affine(p.transform()) * affine(p.root().transform()))?;
+            out.opacity = opacity;
+            out
+        }
+    })
+}
+
+/// Design programs write a picture in a shape as a pattern with one image. `t` leads to the unit square of the shape.
+fn photo(doc: &mut Doc, g: &usvg::Group, t: Affine) -> Option<Paint> {
+    g.children().iter().find_map(|c| match c {
+        usvg::Node::Group(g) => photo(doc, g, t * affine(g.transform())),
+        usvg::Node::Image(i) => {
+            let bytes = match i.kind() {
+                usvg::ImageKind::JPEG(b) | usvg::ImageKind::PNG(b) | usvg::ImageKind::GIF(b) | usvg::ImageKind::WEBP(b) => b,
+                usvg::ImageKind::SVG(_) => return None,
+            };
+            let place = t * Affine::scale_non_uniform(i.size().width() as f64, i.size().height() as f64);
+            if place.determinant().abs() < 1e-12 {
+                return None;
+            }
+            // The part of the picture that the shape shows.
+            let part = place.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
+            let whole = [part.x0, part.y0, 1.0 - part.x1, 1.0 - part.y1].iter().all(|v| v.abs() < 2e-3);
+            let bytes = if whole { bytes.to_vec() } else { crate::figma::crop(bytes, part)? };
+            let mut p = Paint::image(doc.add_image(bytes));
+            if let PaintKind::Image { mode, .. } = &mut p.kind {
+                *mode = ImageMode::Stretch;
+            }
+            Some(p)
+        }
+        _ => None,
     })
 }
 

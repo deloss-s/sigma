@@ -166,6 +166,26 @@ fn footprint(n: &Node) -> (f64, f64) {
     (r.width(), r.height())
 }
 
+/// The size that a frame with a layout would have if it hugged what it holds.
+fn content(doc: &Doc, id: Id) -> Option<(f64, f64)> {
+    let n = doc.node(id);
+    let l = n.layout.as_ref().filter(|l| !l.wrap)?;
+    let [pt, pr, pb, pl] = l.pad;
+    let across = l.dir == Dir::Horizontal;
+    let (mut w, mut h, mut count) = (0.0f64, 0.0f64, 0);
+    for c in n.children.iter().filter_map(|c| doc.get(*c)).filter(|c| c.visible && !c.absolute) {
+        let own = footprint(c);
+        let held = content(doc, c.id).unwrap_or(own);
+        let cw = if c.sizing.0 == Sizing::Fill { held.0 } else { own.0 };
+        let ch = if c.sizing.1 == Sizing::Fill { held.1 } else { own.1 };
+        (w, h) = if across { (w + cw, h.max(ch)) } else { (w.max(cw), h + ch) };
+        count += 1;
+    }
+    let gaps = l.gap * (count - 1).max(0) as f64;
+    let (w, h) = if across { (w + gaps, h) } else { (w, h + gaps) };
+    (count > 0).then_some((w + pl + pr, h + pt + pb))
+}
+
 fn auto_layout(doc: &mut Doc, id: Id, l: &AutoLayout) {
     let n = doc.node(id).clone();
     let horizontal = l.dir == Dir::Horizontal;
@@ -214,7 +234,7 @@ fn auto_layout(doc: &mut Doc, id: Id, l: &AutoLayout) {
         for c in &flow {
             let s = size(doc, *c).0;
             let line = lines.last_mut().expect("there is a line");
-            if !line.is_empty() && used + l.gap + s > room + 1e-6 {
+            if !line.is_empty() && used + l.gap + s > room + 0.01 {
                 lines.push(vec![*c]);
                 used = s;
             } else {
@@ -244,10 +264,11 @@ fn auto_layout(doc: &mut Doc, id: Id, l: &AutoLayout) {
     let line_cross = |doc: &Doc, line: &[Id]| line.iter().map(|c| size(doc, *c).1).fold(0.0, f64::max);
     let main_len = |doc: &Doc, line: &[Id]| line.iter().map(|c| size(doc, *c).0).sum::<f64>() + l.gap * line.len().saturating_sub(1) as f64;
     let line_gaps = if l.wrap { l.line_gap * (lines.len() - 1) as f64 } else { 0.0 };
-    // Children that fill across a hugging frame follow the widest of the others.
+    // Children that fill across a hugging frame follow the widest of the others, or what one of them holds.
     let content_cross = |doc: &Doc, line: &[Id]| {
         let firm: Vec<Id> = line.iter().copied().filter(|c| sizing(doc.node(*c)).1 != Sizing::Fill).collect();
-        line_cross(doc, if firm.is_empty() { line } else { &firm })
+        let held = line.iter().filter(|c| sizing(doc.node(**c)).1 == Sizing::Fill).filter_map(|c| content(doc, *c)).map(|s| split(s).1).fold(0.0, f64::max);
+        line_cross(doc, if firm.is_empty() { line } else { &firm }).max(held)
     };
     let mut crosses: Vec<f64> = lines.iter().map(|x| content_cross(doc, x)).collect();
     if lines.len() == 1 && !hug_cross {

@@ -218,6 +218,10 @@ pub fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
 
 impl Cache {
     fn image(&mut self, doc: &Doc, key: &str) -> Option<&Vec<ImageData>> {
+        // One that is not here yet may still be found.
+        if !doc.images.contains_key(key) {
+            return None;
+        }
         if !self.images.contains_key(key) {
             let made = doc.images.get(key).and_then(|b| decode(b)).map(|mut img| {
                 if img.width().max(img.height()) > 4096 {
@@ -242,7 +246,6 @@ impl Cache {
 }
 
 /// How to paint one fill in a box of this size: the brush and where it goes.
-/// `None` for a picture that has no file.
 struct Look {
     brush: Brush,
     transform: Option<Affine>,
@@ -490,7 +493,11 @@ impl Builder<'_> {
             }
             PaintKind::Image { image, mode, scale } => {
                 let to_px = self.scale;
-                let levels = self.gpu.cache.image(self.doc, image)?;
+                let Some(levels) = self.gpu.cache.image(self.doc, image) else {
+                    // So that the place of a missing picture can be seen.
+                    let gray = Color::hex(0xd9d9d9);
+                    return Some(Look { brush: Brush::Solid(color(gray, p.opacity)), transform: None, clip: None });
+                };
                 let (iw, ih) = (levels[0].width as f64, levels[0].height as f64);
                 let k = match mode {
                     ImageMode::Fill => (w / iw).max(h / ih),

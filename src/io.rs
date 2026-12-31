@@ -220,10 +220,19 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+/// Folders on the first page only sort the files. On the disk every file stays where it is.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Folder {
+    pub name: String,
+    pub files: Vec<PathBuf>,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
     pub recent: Vec<PathBuf>,
+    pub folders: Vec<Folder>,
+    /// `None` follows the system.
     pub dark: Option<bool>,
     pub snap_objects: bool,
     pub snap_pixels: bool,
@@ -235,7 +244,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { recent: vec![], dark: None, snap_objects: true, snap_pixels: true, rulers: false, pixel_grid: true, layout_grids: true, nudge: 10.0 }
+        Settings { recent: vec![], folders: vec![], dark: None, snap_objects: true, snap_pixels: true, rulers: false, pixel_grid: true, layout_grids: true, nudge: 10.0 }
     }
 }
 
@@ -253,6 +262,50 @@ impl Settings {
         self.recent.insert(0, path.to_owned());
         self.recent.truncate(100);
         self.save();
+    }
+    /// The file got another name or place.
+    pub fn moved(&mut self, old: &Path, new: &Path) {
+        self.recent.retain(|p| p != old);
+        for f in self.folders.iter_mut().flat_map(|f| &mut f.files).filter(|f| *f == old) {
+            *f = new.to_owned();
+        }
+        self.remember(new);
+    }
+    pub fn folder_of(&self, path: &Path) -> Option<&str> {
+        self.folders.iter().find(|f| f.files.iter().any(|p| p == path)).map(|f| &*f.name)
+    }
+    /// A file is in one folder at most.
+    pub fn put_in(&mut self, path: &Path, folder: Option<&str>) {
+        for f in &mut self.folders {
+            f.files.retain(|p| p != path);
+            if Some(&*f.name) == folder {
+                f.files.push(path.to_owned());
+            }
+        }
+        self.save();
+    }
+    /// Every folder has a name of its own.
+    fn free_name(&self, name: &str) -> String {
+        let name = name.trim();
+        let taken = |n: &str| self.folders.iter().any(|f| f.name == n);
+        std::iter::once(name.to_owned()).chain((2..).map(|i| format!("{name} {i}"))).find(|n| !taken(n)).unwrap_or_default()
+    }
+    pub fn add_folder(&mut self, name: &str) -> String {
+        let name = self.free_name(name);
+        self.folders.push(Folder { name: name.clone(), files: vec![] });
+        self.save();
+        name
+    }
+    pub fn rename_folder(&mut self, old: &str, name: &str) -> String {
+        if old == name.trim() {
+            return old.to_owned();
+        }
+        let name = self.free_name(name);
+        if let Some(f) = self.folders.iter_mut().find(|f| f.name == old) {
+            f.name = name.clone();
+        }
+        self.save();
+        name
     }
 }
 

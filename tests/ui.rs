@@ -6,6 +6,8 @@ use egui_kittest::{Harness, kittest::Queryable};
 use sigma::model::*;
 use sigma::ui::app::{App, Tab};
 
+mod pack;
+
 type H = Harness<'static, App>;
 
 const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
@@ -487,4 +489,71 @@ fn big_files_stay_fast() {
     button(&mut h, b, false, Modifiers::NONE);
     println!("a frame of a drag among 5000 objects takes {ms:.1} ms");
     assert!(ms < 60.0, "{ms} ms");
+}
+
+#[test]
+fn a_paste_from_figma_lands_in_view_and_is_one_step() {
+    use pack::*;
+    let mut h = start("figma");
+    let nodes = vec![
+        node(1, 0, "!", "CANVAS", "Page", [0.0; 4], vec![]),
+        node(2, 1, "a", "FRAME", "One", [9000.0, 9000.0, 200.0, 100.0], vec![("fillPaints", solid(1.0, 0.0, 0.0))]),
+        node(3, 1, "b", "ELLIPSE", "Two", [9300.0, 9000.0, 100.0, 100.0], vec![("fillPaints", photo(&[7; 20]))]),
+    ];
+    let html = html(&archive(nodes, vec![]));
+    assert!(!h.state_mut().paste_figma("<p>plain</p>"));
+    assert!(h.state_mut().paste_figma(&html));
+    h.run_steps(3);
+    let t = tab(&mut h);
+    assert_eq!(t.ed.sel.len(), 2);
+    let (a, b) = (t.ed.doc.bounds(t.ed.sel[0]), t.ed.doc.bounds(t.ed.sel[1]));
+    assert_eq!((b.x0 - a.x0, b.y0 - a.y0), (300.0, 0.0));
+    assert!(t.canvas.visible(t.canvas.view(&t.ed)).contains(a.center()));
+    shot(&mut h, "13-figma");
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(tab(&mut h).ed.doc.nodes.len(), 1);
+}
+
+#[test]
+fn files_go_into_folders_and_the_theme_is_in_the_settings() {
+    let mut h = start("folders");
+    rect(&mut h, (0.0, 0.0), (100.0, 100.0));
+    key(&mut h, CMD, Key::W);
+    h.run_steps(8);
+    let path = h.state().shared.settings.recent[0].clone();
+    let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+    press(&mut h, "New folder");
+    h.run_steps(2);
+    shot(&mut h, "17-rename");
+    write(&mut h, "Films");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    let folders = |h: &H| h.state().shared.settings.folders.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert_eq!(folders(&h), ["Films"]);
+    press(&mut h, "All files");
+    h.run_steps(3);
+    let from = h.get_by_label(&format!("File {name}")).rect().center();
+    let to = h.get_by_label("Folder Films").rect().center();
+    drag_px(&mut h, from, to, Modifiers::NONE);
+    assert_eq!(h.state().shared.settings.folder_of(&path), Some("Films"));
+    h.run_steps(8);
+    shot(&mut h, "14-folders");
+    press(&mut h, "Folder Films");
+    h.run_steps(3);
+    // A new file made here belongs here.
+    press(&mut h, "New design file");
+    h.run_steps(3);
+    rect(&mut h, (0.0, 0.0), (50.0, 50.0));
+    key(&mut h, CMD, Key::W);
+    assert_eq!(h.state().shared.settings.folders[0].files.len(), 2);
+    h.run_steps(8);
+    press(&mut h, "Settings");
+    h.run_steps(2);
+    shot(&mut h, "15-settings");
+    press(&mut h, "Dark");
+    assert_eq!(h.state().shared.settings.dark, Some(true));
+    h.run_steps(3);
+    shot(&mut h, "16-dark");
+    press(&mut h, "Settings");
+    press(&mut h, "Auto, like the system");
+    assert_eq!(h.state().shared.settings.dark, None);
 }

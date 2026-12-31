@@ -473,7 +473,8 @@ pub fn silhouette(doc: &Doc, n: &Node) -> BezPath {
         }
         return acc;
     }
-    if n.is_open_path() && n.stroke_width() > 0.0 {
+    // Something that is only a line counts with the area of the line.
+    if (n.is_open_path() || !n.fills.iter().any(|f| f.visible) && n.strokes.iter().any(|s| s.visible)) && n.stroke_width() > 0.0 {
         return stroke_area(doc, n);
     }
     let p = outline(doc, n);

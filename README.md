@@ -8,7 +8,7 @@ Sigma works without an account, a server or the network: every document is a fil
 
 ## What it does
 
-- **Files and pages.** Several files in tabs, several pages in a file, a start screen with previews. Changes are saved by themselves about a second after they are made. New files go to the drafts, `Save as…` puts them anywhere.
+- **Files and pages.** Several files in tabs, several pages in a file, a start screen with previews and folders. Changes are saved by themselves about a second after they are made. New files go to the drafts, `Save as…` puts them anywhere.
 - **Canvas.** Pan and zoom, rulers and guides, pixel grid, layout guides, snapping to objects and pixels, distances with ⌥.
 - **Objects.** Frames, groups, rectangles, ellipses, polygons, stars, lines, arrows, pictures, text, pen and pencil. Move, resize, rotate, scale, flip, align, distribute, tidy up, round corners, masks.
 - **Paths.** Points and curves can be edited. Union, subtract, intersect and exclude stay editable; flatten and outline stroke make plain paths.
@@ -16,6 +16,7 @@ Sigma works without an account, a server or the network: every document is a fil
 - **Text.** Any font of the system, styles for parts of a text, alignment, line height and spacing.
 - **Layout.** Auto layout with wrapping, fixed, hug and fill sizes, gaps and padding; constraints in ordinary frames.
 - **Components.** Main components and their instances, with changes of an instance kept.
+- **From Figma.** ⌘C in Figma and ⌘V here, or whole `.fig` files with their pictures.
 - **In and out.** Import of SVG, PNG, JPG, GIF, WebP and BMP, also by dropping or pasting. Export to PNG, JPG, SVG and PDF, and copying as SVG or PNG.
 
 The shortcuts are those of Figma and work in any keyboard layout. ⌃⇧? shows them, ⌘K searches all actions.
@@ -26,10 +27,19 @@ Open `Sigma-<version>-macOS.dmg` and drag Sigma to Applications.
 
 The app is not signed with a paid Apple certificate, so macOS refuses to open it the first time. Try to open it once, then go to System Settings → Privacy & Security and press **Open Anyway**.
 
+## Bring things over from Figma
+
+- **A few objects:** select them in Figma, press ⌘C, then ⌘V in Sigma. Frames, texts, paths, masks, effects and auto layout stay editable. Figma puts only the names of photos on the clipboard, so their places stay gray until Sigma has the file.
+- **With photos, or a whole file:** in Figma choose File → Save local copy…, then open the `.fig` file in Sigma. Photos that were missing in files open at that moment are filled in as well.
+
+Text in a font that is not installed keeps its look but becomes shapes, and Sigma names the fonts. Install them and paste again to get text. Copies of components become ordinary frames.
+
 ## Where the data is
 
 - `~/Library/Application Support/Sigma/Drafts`: files that were not saved anywhere else
-- `~/Library/Application Support/Sigma/settings.json`: settings and recent files
+- `~/Library/Application Support/Sigma/settings.json`: settings, recent files and folders
+
+Folders on the start screen only sort the files: on the disk every file stays where it is.
 
 A `.sigma` file is a ZIP archive with `document.json`, a preview and the pictures.
 
@@ -59,7 +69,8 @@ The tests of the window (`tests/ui.rs`) press keys and move the mouse in a windo
 
 ## Known limitations
 
-- `.fig` files cannot be opened. Bring things over from Figma as SVG or pictures.
+- The format of Figma is not public and may change. Not taken over: prototypes, comments, variables (their current values are), grid layouts, the smallest and largest sizes of objects, diamond gradients (they become radial) and other rare paints.
+- Pasting from Figma is tested with public samples of its clipboard and of `.fig` files, not with every kind of design.
 - No plugins, prototyping, comments, shared libraries, variables, shared styles or component variants.
 - Mesh gradients, filters and other rare parts of SVG are not imported.
 - There is no Windows version yet, and none for Macs with Intel.

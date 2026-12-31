@@ -207,7 +207,7 @@ pub fn keys(cmd: Cmd) -> String {
     if cfg!(target_os = "macos") {
         k.to_owned()
     } else {
-        k.replace('⌃', "Ctrl+").replace('⌘', "Ctrl+").replace('⌥', "Alt+").replace('⇧', "Shift+").replace('⌫', "Backspace").replace('↩', "Enter").replace('⇥', "Tab")
+        k.replace(['⌃', '⌘'], "Ctrl+").replace('⌥', "Alt+").replace('⇧', "Shift+").replace('⌫', "Backspace").replace('↩', "Enter").replace('⇥', "Tab")
     }
 }
 
