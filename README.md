@@ -1,10 +1,10 @@
-# Sigma
+<p align="center"><img src="docs/icon.png" width="128" alt="The Sigma icon"></p>
+<h1 align="center">Sigma</h1>
+<p align="center">A local design editor for Macs with Apple silicon, in the manner of Figma.</p>
 
-A design editor for the computer, in the manner of Figma. It works without an account, a server or the network: every document is a file on the disk. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
+<p align="center"><img src="docs/auto-layout.webp" width="800" alt="A frame with auto layout, the layers on the left and the properties on the right"></p>
 
-macOS on Apple Silicon only for now.
-
-![A frame with auto layout](docs/auto-layout.webp)
+Sigma works without an account, a server or the network: every document is a file on the disk. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
 
 ## What it does
 
