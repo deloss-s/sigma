@@ -180,6 +180,11 @@ fn settings_page(ui: &mut Ui, sh: &mut Shared) {
             }
         }
     });
+    ui.add_space(26.0);
+    let height = (page.bottom() - 40.0 - ui.cursor().top() - 90.0).max(60.0);
+    if let Some(e) = sh.fonts.settings(ui, height) {
+        sh.fail(e);
+    }
     let version = Rect::from_min_max(Pos2::new(page.left(), page.bottom() - 18.0), page.right_bottom());
     ui.scope_builder(egui::UiBuilder::new().max_rect(version), |ui| small(ui, concat!("Sigma ", env!("CARGO_PKG_VERSION"))));
 }
@@ -355,8 +360,7 @@ pub fn show(ui: &mut Ui, home: &mut Home, sh: &mut Shared, open: &mut Option<Pat
                             ui.close();
                         }
                         let own = sh.settings.folder_of(path).map(str::to_owned);
-                        egui::containers::menu::SubMenuButton::new("Move to folder").ui(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
+                        sub_menu(ui, "Move to folder", |ui| {
                             ui.set_min_width(170.0);
                             for f in sh.settings.folders.iter().map(|f| f.name.clone()).collect::<Vec<_>>() {
                                 let here = own.as_deref() == Some(&*f);
@@ -365,7 +369,7 @@ pub fn show(ui: &mut Ui, home: &mut Home, sh: &mut Shared, open: &mut Option<Pat
                                     ui.close();
                                 }
                             }
-                            if menu_item(ui, "New folder", "", Some(false), true).clicked() {
+                            if menu_item(ui, "New folder", "", (!sh.settings.folders.is_empty()).then_some(false), true).clicked() {
                                 let f = new_folder(home, sh);
                                 sh.settings.put_in(path, Some(&f));
                                 ui.close();

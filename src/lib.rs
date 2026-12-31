@@ -10,4 +10,5 @@ pub mod ui;
 pub mod gpu_setup;
 pub mod inbox;
 pub mod figma;
+pub mod fonts;
 pub mod kiwi;

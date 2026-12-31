@@ -12,13 +12,22 @@ type H = Harness<'static, App>;
 
 const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
 
+/// Tests that close files take turns: two new files at the same moment would get the same name.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn start(name: &str) -> H {
     // Every test runs in a process of its own thread, but the settings are one folder for all.
     static DIR: std::sync::Once = std::sync::Once::new();
     DIR.call_once(|| {
         let dir = std::env::temp_dir().join(format!("sigma-test-{}", std::process::id()));
         // SAFETY: called once, before any test reads the environment.
-        unsafe { std::env::set_var("SIGMA_DATA", dir) };
+        unsafe {
+            std::env::set_var("SIGMA_FONTS", dir.join("collection"));
+            std::env::set_var("SIGMA_DATA", dir);
+        }
     });
     let _ = name;
     let mut setup = egui_kittest::wgpu::default_wgpu_setup();
@@ -329,6 +338,7 @@ fn the_pen_draws_and_edits_paths() {
 
 #[test]
 fn copies_booleans_and_files() {
+    let _turn = alone();
     let mut h = start("files");
     rect(&mut h, (0.0, 0.0), (100.0, 100.0));
     key(&mut h, Modifiers::NONE, Key::O);
@@ -516,6 +526,7 @@ fn a_paste_from_figma_lands_in_view_and_is_one_step() {
 
 #[test]
 fn files_go_into_folders_and_the_theme_is_in_the_settings() {
+    let _turn = alone();
     let mut h = start("folders");
     rect(&mut h, (0.0, 0.0), (100.0, 100.0));
     key(&mut h, CMD, Key::W);
@@ -558,4 +569,118 @@ fn files_go_into_folders_and_the_theme_is_in_the_settings() {
     assert_eq!(h.state().shared.settings.dark, None);
     press(&mut h, "Folder Films");
     assert!(h.query_by_label("Theme Auto").is_none());
+}
+
+/// A paste from Figma with a headline in a font that nobody has.
+fn headline(family: &'static str) -> String {
+    use pack::{V::*, *};
+    // A square of one em, from the baseline up.
+    let mut glyph = vec![];
+    for (c, p) in [(1u8, [0.0f32, 0.0]), (2, [1.0, 0.0]), (2, [1.0, 1.0]), (2, [0.0, 1.0])] {
+        glyph.push(c);
+        p.iter().for_each(|v| glyph.extend(v.to_le_bytes()));
+    }
+    glyph.push(0);
+    let spot = M(vec![("commandsBlob", I(0)), ("position", M(vec![("x", F(0.0)), ("y", F(50.0))])), ("fontSize", F(50.0)), ("firstCharacter", I(0))]);
+    let text = vec![
+        ("fontName", M(vec![("family", S(family)), ("style", S("Regular")), ("postscript", S(""))])),
+        ("fontSize", F(50.0)),
+        ("fillPaints", solid(1.0, 0.0, 0.5)),
+        ("textData", M(vec![("characters", S("Shows"))])),
+        ("derivedTextData", M(vec![("glyphs", L(vec![spot]))])),
+    ];
+    let nodes = vec![node(1, 0, "!", "CANVAS", "Page", [0.0; 4], vec![]), node(2, 1, "a", "TEXT", "Headline", [0.0, 0.0, 200.0, 60.0], text)];
+    html(&archive(nodes, vec![glyph]))
+}
+
+/// Puts a family into the folder that stands for Google Fonts.
+fn publish(name: &str, key: &str) {
+    let dir = std::path::PathBuf::from(std::env::var_os("SIGMA_FONTS").unwrap()).join("ofl").join(key);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("METADATA.pb"), format!("name: \"{name}\"\nfonts {{\n  filename: \"A-Regular.ttf\"\n}}\n")).unwrap();
+    std::fs::copy("/System/Library/Fonts/Supplemental/Georgia.ttf", dir.join("A-Regular.ttf")).unwrap();
+}
+
+fn wait_for_fonts(h: &mut H) {
+    for _ in 0..200 {
+        h.step();
+        if !h.state().shared.fonts.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(3);
+}
+
+#[test]
+fn missing_fonts_are_installed_and_shapes_turn_into_text() {
+    let _turn = alone();
+    let mut h = start("fonts");
+    publish("Sigma Sample", "sigmasample");
+    let texts = |h: &mut H| tab(h).ed.doc.nodes.values().filter(|n| n.text().is_some()).count();
+    assert!(h.state_mut().paste_figma(&headline("Sigma Sample")));
+    h.run_steps(3);
+    assert_eq!(texts(&mut h), 0);
+    let before = { let t = tab(&mut h); t.ed.doc.bounds(t.ed.sel[0]) };
+    shot(&mut h, "30-missing");
+    press(&mut h, "Install font");
+    wait_for_fonts(&mut h);
+    assert_eq!(texts(&mut h), 1);
+    let n = one(&mut h);
+    assert_eq!(n.text().unwrap().text, "Shows");
+    assert!((n.x + n.w / 2.0 - before.center().x).abs() < 60.0, "{n:?} {before:?}");
+    assert!(h.query_by_label("Install font").is_none());
+    shot(&mut h, "31-installed");
+    // Still one step.
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(tab(&mut h).ed.doc.nodes.len(), 1);
+
+    // Changed in the meantime: nothing is taken away.
+    publish("Sigma Other", "sigmaother");
+    assert!(h.state_mut().paste_figma(&headline("Sigma Other")));
+    h.run_steps(3);
+    let r = rect(&mut h, (-300.0, -200.0), (-200.0, -100.0));
+    press(&mut h, "Install font");
+    wait_for_fonts(&mut h);
+    assert!(tab(&mut h).ed.doc.has(r));
+    assert_eq!(texts(&mut h), 0);
+
+    // Not in the collection.
+    assert!(h.state_mut().paste_figma(&headline("Sigma Nowhere")));
+    h.run_steps(3);
+    press(&mut h, "Install font");
+    wait_for_fonts(&mut h);
+    assert!(h.state().shared.toast.as_ref().is_some_and(|t| t.2 && t.0.contains("Sigma Nowhere")));
+    assert!(h.query_by_label("Install font").is_none());
+
+    key(&mut h, CMD, Key::W);
+    h.run_steps(5);
+    press(&mut h, "Settings");
+    h.run_steps(2);
+    shot(&mut h, "32-fonts");
+    h.get_by_label("Remove Sigma Sample");
+}
+
+#[test]
+fn rows_of_the_file_menu_are_in_line() {
+    let _turn = alone();
+    let mut h = start("menu");
+    rect(&mut h, (0.0, 0.0), (100.0, 100.0));
+    key(&mut h, CMD, Key::W);
+    h.run_steps(8);
+    let name = h.state().shared.settings.recent[0].file_stem().unwrap().to_string_lossy().into_owned();
+    let p = h.get_by_label(&format!("File {name}")).rect().center();
+    h.event(Event::PointerMoved(p));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: p, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    h.run_steps(3);
+    let (a, b) = (h.get_by_label("Duplicate").rect(), h.get_by_label("Move to folder").rect());
+    assert_eq!((a.x_range(), a.height(), a.bottom()), (b.x_range(), b.height(), b.top()));
+    moved(&mut h, b.center());
+    h.run_steps(6);
+    // One is the button next to the files.
+    assert_eq!(h.get_all_by_label("New folder").count(), 2);
+    shot(&mut h, "33-menu");
 }

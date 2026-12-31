@@ -361,6 +361,31 @@ pub fn select_button(ui: &mut Ui, label: &str, icon: Option<Icon>, current: &str
     r.on_hover_text(label)
 }
 
+/// A row of a menu that opens another menu. Looks like the other rows.
+pub fn sub_menu(ui: &mut Ui, label: &str, content: impl FnOnce(&mut Ui)) {
+    use egui::containers::menu::{MenuState, SubMenu};
+    let t = theme(ui);
+    let back = ui.painter().add(egui::Shape::Noop);
+    let g = ui.painter().layout_no_wrap(label.to_owned(), body(12.0), t.text);
+    let w = (8.0 + g.size().x + 32.0).max(ui.available_width());
+    let (rect, r) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
+    name(&r, Role::Button, label);
+    let id = SubMenu::id_from_widget_id(r.id);
+    let on = r.hovered() || MenuState::from_ui(ui, |s, _| s.open_item == Some(id));
+    if on {
+        ui.painter().set(back, egui::Shape::rect_filled(rect, 5.0, t.accent));
+    }
+    let color = if on { Color32::WHITE } else { t.text };
+    ui.painter().text(Pos2::new(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), Align2::LEFT_TOP, label, body(12.0), color);
+    icon_text(ui, Pos2::new(rect.right() - 13.0, rect.center().y), Icon::ChevronRight, 12.0, if on { color } else { t.muted });
+    SubMenu::new().show(ui, &r, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // Rows take all the width there is.
+        ui.set_max_width(200.0);
+        content(ui);
+    });
+}
+
 pub fn menu_item(ui: &mut Ui, label: &str, keys: &str, checked: Option<bool>, enabled: bool) -> Response {
     let t = theme(ui);
     let g = ui.painter().layout_no_wrap(label.to_owned(), body(12.0), t.text);

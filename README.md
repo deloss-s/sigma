@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/auto-layout.webp" width="800" alt="A frame with auto layout, the layers on the left and the properties on the right"></p>
 
-Sigma works without an account, a server or the network: every document is a file on the disk. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
+Sigma works without an account, a server or the network: every document is a file on the disk. The one thing it loads, and only when you ask for it, is a font from Google Fonts. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
 
 ## What it does
 
@@ -13,7 +13,7 @@ Sigma works without an account, a server or the network: every document is a fil
 - **Objects.** Frames, groups, rectangles, ellipses, polygons, stars, lines, arrows, pictures, text, pen and pencil. Move, resize, rotate, scale, flip, align, distribute, tidy up, round corners, masks.
 - **Paths.** Points and curves can be edited. Union, subtract, intersect and exclude stay editable; flatten and outline stroke make plain paths.
 - **Looks.** Several fills and strokes on one object: solid colors, linear, radial and angular gradients, pictures. Shadows, layer and background blur, blend modes, dashes, arrow heads, an eyedropper.
-- **Text.** Any font of the system, styles for parts of a text, alignment, line height and spacing.
+- **Text.** Any font of the system or from Google Fonts, styles for parts of a text, alignment, line height and spacing.
 - **Layout.** Auto layout with wrapping, fixed, hug and fill sizes, gaps and padding; constraints in ordinary frames.
 - **Components.** Main components and their instances, with changes of an instance kept.
 - **From Figma.** ⌘C in Figma and ⌘V here, or whole `.fig` files with their pictures.
@@ -32,7 +32,7 @@ The app is not signed with a paid Apple certificate, so macOS refuses to open it
 - **A few objects:** select them in Figma, press ⌘C, then ⌘V in Sigma. Frames, texts, paths, masks, effects and auto layout stay editable. Figma puts only the names of photos on the clipboard, so their places stay gray until Sigma has the file.
 - **With photos, or a whole file:** in Figma choose File → Save local copy…, then open the `.fig` file in Sigma. Photos that were missing in files open at that moment are filled in as well.
 
-Text in a font that is not installed keeps its look but becomes shapes, and Sigma names the fonts. Install them and paste again to get text. Copies of components become ordinary frames.
+Text in a font that is not installed keeps its look but becomes shapes, and Sigma offers to install the font from [Google Fonts](https://fonts.google.com). After that the shapes turn into text. Fonts installed this way are listed in the settings and only Sigma uses them. A font that is not in the collection has to be installed in macOS; then paste again. Copies of components become ordinary frames.
 
 ## Where the data is
 

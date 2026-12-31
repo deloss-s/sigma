@@ -1,6 +1,7 @@
 pub mod app;
 pub mod canvas;
 pub mod commands;
+mod fonts;
 mod home;
 mod left;
 mod menus;

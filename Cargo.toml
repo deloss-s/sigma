@@ -1,6 +1,6 @@
 [package]
 name = "sigma"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 description = "A local design editor"
 publish = false
@@ -36,6 +36,7 @@ base64 = "0.22"
 pollster = "0.4"
 flate2 = "1"
 ruzstd = "0.8"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "eframe"] }

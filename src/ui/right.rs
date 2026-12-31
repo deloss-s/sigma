@@ -582,7 +582,7 @@ fn text(ui: &mut Ui, tab: &mut Tab, sh: &mut Shared) {
     let (ed, c) = (&mut tab.ed, &mut tab.canvas);
 
     let family = one(&styles, |s| s.family.clone());
-    if let Some(f) = fonts(ui, family.as_deref().unwrap_or("Mixed")) {
+    if let Some(f) = fonts(ui, sh, family.as_deref().unwrap_or("Mixed")) {
         let has = crate::text::styles(&f);
         restyle(ed, c, sh, &mut |s| {
             s.family.clone_from(&f);
@@ -671,7 +671,7 @@ fn text(ui: &mut Ui, tab: &mut Tab, sh: &mut Shared) {
     });
 }
 
-fn fonts(ui: &mut Ui, current: &str) -> Option<String> {
+fn fonts(ui: &mut Ui, sh: &mut Shared, current: &str) -> Option<String> {
     let r = select_button(ui, "Font", None, current, FULL);
     let key = ui.scope_id().with("font search");
     let mut out = None;
@@ -685,12 +685,20 @@ fn fonts(ui: &mut Ui, current: &str) -> Option<String> {
         }
         ui.data_mut(|d| d.insert_temp(key, q.clone()));
         ui.add_space(4.0);
+        let typed = q.trim().to_owned();
         let q = q.to_lowercase();
         let all = crate::text::families();
         let hits: Vec<&String> = all.iter().filter(|f| f.to_lowercase().contains(&q)).collect();
         if e.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             out = hits.first().map(|s| s.to_string());
             ui.close();
+        }
+        if hits.is_empty() && !typed.is_empty() {
+            if sh.fonts.busy() {
+                small(ui, "Installing…");
+            } else if menu_item(ui, "Install from Google Fonts", "", None, true).clicked() {
+                sh.fonts.install(vec![typed], ui.ctx());
+            }
         }
         let mut area = egui::ScrollArea::vertical().max_height(360.0);
         if fresh && let Some(i) = hits.iter().position(|f| *f == current) {

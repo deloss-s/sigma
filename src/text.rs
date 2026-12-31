@@ -1,4 +1,4 @@
-//! Text layout on top of parley. Fonts are the ones of the system.
+//! Text layout on top of parley. Fonts are the ones of the system and the ones installed in Sigma.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,10 +33,28 @@ struct Engine {
 
 thread_local! {
     static ENGINE: RefCell<Engine> = RefCell::new(Engine {
-        fonts: FontContext::new(),
+        fonts: all_fonts(),
         layouts: LayoutContext::new(),
         cache: HashMap::new(),
         families: None,
+    });
+}
+
+fn all_fonts() -> FontContext {
+    let mut c = FontContext::new();
+    for (family, bytes) in crate::fonts::files() {
+        let name = parley::fontique::FontInfoOverride { family_name: Some(&family), ..Default::default() };
+        c.collection.register_fonts(bytes.into(), Some(name));
+    }
+    c
+}
+
+/// After fonts were installed or removed.
+pub fn reload() {
+    ENGINE.with_borrow_mut(|e| {
+        e.fonts = all_fonts();
+        e.cache.clear();
+        e.families = None;
     });
 }
 

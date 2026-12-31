@@ -31,6 +31,7 @@ pub struct Shared {
     pub toast: Option<(String, Instant, bool)>,
     /// A field of a panel had the keyboard when the frame began.
     pub typing: bool,
+    pub fonts: super::fonts::Fonts,
 }
 
 impl Shared {
@@ -85,7 +86,7 @@ impl App {
         crate::inbox::wakes(&cc.egui_ctx);
         theme::setup(&cc.egui_ctx);
         let settings = Settings::load();
-        let mut shared = Shared { settings, gpu: None, render_state: cc.wgpu_render_state.clone(), clip: None, text_style: TextStyle::default(), toast: None, typing: false };
+        let mut shared = Shared { settings, gpu: None, render_state: cc.wgpu_render_state.clone(), clip: None, text_style: TextStyle::default(), toast: None, typing: false, fonts: Default::default() };
         apply_theme(&cc.egui_ctx, &shared.settings);
         match &cc.wgpu_render_state {
             Some(rs) => match Gpu::new(rs.device.clone(), rs.queue.clone()) {
@@ -306,6 +307,62 @@ impl App {
         self.active = Some(i);
         self.save_now(i);
         self.tell(&notes, false);
+        self.ask_for_fonts(i, notes.fonts, bytes, None);
+    }
+
+    /// `place` says where a paste went.
+    fn ask_for_fonts(&mut self, i: usize, fonts: Vec<String>, bytes: &[u8], place: Option<(Id, Point)>) {
+        if fonts.is_empty() || self.shared.fonts.busy() {
+            return;
+        }
+        let ed = &mut self.tabs[i].ed;
+        // What comes next must not count as a change by hand.
+        ed.settle(false);
+        let again = super::fonts::Again { uid: ed.uid, rev: ed.doc.rev, bytes: bytes.to_vec(), place };
+        self.shared.fonts.ask = Some(super::fonts::Ask { fonts, again, yes: false });
+    }
+
+    /// Fonts have arrived: what came from Figma without them comes in anew, now with real text.
+    fn fonts_arrived(&mut self) {
+        let Some((good, bad)) = self.shared.fonts.done() else { return };
+        let mut say = vec![];
+        if !good.is_empty() {
+            say.push(format!("Installed: {}.", good.join(", ")));
+        }
+        if let Some(ask) = self.shared.fonts.ask.take_if(|a| a.yes)
+            && !good.is_empty()
+        {
+            let a = ask.again;
+            match self.tabs.iter().position(|t| t.ed.uid == a.uid && t.ed.doc.rev == a.rev && !t.canvas.busy() && t.canvas.text.is_none()) {
+                Some(i) if a.place.is_some() => {
+                    self.tabs[i].ed.undo();
+                    if let Err(e) = self.put_figma(i, &a.bytes, a.place) {
+                        self.tabs[i].ed.redo();
+                        say.push(e);
+                    }
+                }
+                Some(i) => {
+                    if let Ok((doc, _, _)) = crate::figma::open(&a.bytes) {
+                        let ed = &mut self.tabs[i].ed;
+                        let page = ed.doc.pages.iter().position(|p| *p == ed.page).unwrap_or(0);
+                        let next = ed.doc.next.max(doc.next);
+                        ed.sel.clear();
+                        ed.doc = doc;
+                        ed.doc.next = next;
+                        ed.doc.touch();
+                        ed.page = ed.doc.pages[page.min(ed.doc.pages.len() - 1)];
+                        ed.settle(false);
+                    }
+                }
+                None => say.push("To get text instead of shapes, bring the objects over from Figma again.".into()),
+            }
+        }
+        if !bad.is_empty() {
+            say.extend(bad);
+            self.shared.fail(say.join("\n"));
+        } else {
+            self.shared.say(say.join("\n"));
+        }
     }
 
     /// Keeps the size and the place of the window for the next start. Written once they stay the same for a moment.
@@ -347,9 +404,6 @@ impl App {
         if notes.pictures > 0 && pasted {
             say.push("Figma does not copy pictures. To get them, save the file in Figma (File → Save local copy…) and open it here once.".to_owned());
         }
-        if !notes.fonts.is_empty() {
-            say.push(format!("These fonts are not installed: {}. To keep the look, text in them came in as shapes.", notes.fonts.join(", ")));
-        }
         if !say.is_empty() {
             self.shared.say(say.join("\n"));
         }
@@ -359,6 +413,18 @@ impl App {
     pub fn paste_figma(&mut self, html: &str) -> bool {
         let Some(bytes) = crate::figma::in_html(html) else { return false };
         let Some(i) = self.active else { return true };
+        match self.put_figma(i, &bytes, None) {
+            Ok((notes, place)) => {
+                self.tell(&notes, true);
+                self.ask_for_fonts(i, notes.fonts, &bytes, Some(place));
+            }
+            Err(e) => self.shared.fail(e),
+        }
+        true
+    }
+
+    /// Into the middle of the view, or to the `place` where the same objects were before.
+    fn put_figma(&mut self, i: usize, bytes: &[u8], place: Option<(Id, Point)>) -> Result<(crate::figma::Notes, (Id, Point)), String> {
         let mut pictures = self.pictures.clone();
         for t in &self.tabs {
             pictures.extend(t.ed.doc.images.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -366,34 +432,30 @@ impl App {
         let t = &mut self.tabs[i];
         let ed = &mut t.ed;
         let page = ed.page;
-        match crate::figma::paste(&mut ed.doc, &bytes, page, &pictures) {
-            Ok((ids, notes)) => {
-                crate::layout::settle(&mut ed.doc, page);
-                let view = t.canvas.visible(t.canvas.view(ed));
-                let b = ed.doc.bounds_of(&ids).unwrap_or(view);
-                // Small things go into the selected frame, whole screens next to the others.
-                let into = ed.paste_target();
-                let room = ed.doc.bounds(into);
-                let into = if into != page && b.width() <= room.width() && b.height() <= room.height() { into } else { page };
-                let middle = if into == page { view.center() } else { room.center() };
-                let d = middle - b.center();
-                let d = Vec2::new(d.x.round(), d.y.round());
-                for id in &ids {
-                    let n = ed.doc.node_mut(*id);
-                    (n.x, n.y) = (n.x + d.x, n.y + d.y);
-                    if into != page {
-                        ed.doc.reparent(*id, into, None);
-                    }
-                }
-                ed.sel = ids;
-                if b.width() > view.width() || b.height() > view.height() {
-                    t.canvas.show_rect(&mut t.ed, b + d, 1.0);
-                }
-                self.tell(&notes, true);
+        let (ids, notes) = crate::figma::paste(&mut ed.doc, bytes, page, &pictures)?;
+        crate::layout::settle(&mut ed.doc, page);
+        let view = t.canvas.visible(t.canvas.view(ed));
+        let b = ed.doc.bounds_of(&ids).unwrap_or(view);
+        let (into, middle) = place.unwrap_or_else(|| {
+            // Small things go into the selected frame, whole screens next to the others.
+            let into = ed.paste_target();
+            let room = ed.doc.bounds(into);
+            if into != page && b.width() <= room.width() && b.height() <= room.height() { (into, room.center()) } else { (page, view.center()) }
+        });
+        let d = middle - b.center();
+        let d = Vec2::new(d.x.round(), d.y.round());
+        for id in &ids {
+            let n = ed.doc.node_mut(*id);
+            (n.x, n.y) = (n.x + d.x, n.y + d.y);
+            if into != page {
+                ed.doc.reparent(*id, into, None);
             }
-            Err(e) => self.shared.fail(e),
         }
-        true
+        ed.sel = ids;
+        if place.is_none() && (b.width() > view.width() || b.height() > view.height()) {
+            t.canvas.show_rect(&mut t.ed, b + d, 1.0);
+        }
+        Ok((notes, (into, middle)))
     }
 
     fn import(&mut self, list: Vec<(String, Vec<u8>)>, at: Option<Point>) {
@@ -951,13 +1013,16 @@ impl App {
         }
         ctx.request_repaint_after(life - age);
         let fill = if *bad { theme::of(ctx).danger } else { Color32::from_gray(30) };
-        let r = egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -80.0)).show(ctx, |ui| {
-            egui::Frame::NONE.fill(fill).corner_radius(8.0).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
+        // Above the question about fonts, not on its buttons.
+        let up = if self.shared.fonts.ask.is_some() { 260.0 } else { 80.0 };
+        let r = egui::Area::new(egui::Id::unique("toast")).order(egui::Order::Tooltip).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -up)).show(ctx, |ui| {
+            let r = egui::Frame::NONE.fill(fill).corner_radius(8.0).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
                 ui.set_max_width(520.0);
                 ui.label(egui::RichText::new(text.as_str()).color(Color32::WHITE));
             });
+            ui.interact(r.response.rect, ui.scope_id().with("close"), Sense::click()).clicked()
         });
-        if r.response.interact(Sense::click()).clicked() {
+        if r.inner {
             self.shared.toast = None;
         }
     }
@@ -1019,6 +1084,10 @@ impl eframe::App for App {
         if self.shortcuts {
             super::menus::shortcuts(&ctx, &mut self.shortcuts);
         }
+        self.fonts_arrived();
+        // The file was closed without an answer.
+        self.shared.fonts.ask.take_if(|a| !a.yes && !self.tabs.iter().any(|t| t.ed.uid == a.again.uid));
+        self.shared.fonts.question(&ctx);
         self.toast(&ctx);
         self.autosave(&ctx);
         self.remember_window(&ctx);

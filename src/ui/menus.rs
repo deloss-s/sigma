@@ -1,6 +1,6 @@
 //! The main menu, the menu of the right mouse button and the list of shortcuts.
 
-use egui::{Ui, containers::menu::SubMenuButton};
+use egui::Ui;
 
 use super::commands::{ALL, Cmd, entry, keys};
 use super::theme::theme;
@@ -24,11 +24,8 @@ fn line(ui: &mut Ui) {
 
 pub fn main_menu(ui: &mut Ui, s: &Settings, cmds: &mut Vec<Cmd>) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
     for group in ["File", "Edit", "Select", "View", "Object", "Arrange", "Text", "Help"] {
-        SubMenuButton::new(group).ui(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-    ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
+        sub_menu(ui, group, |ui| {
             ui.set_min_width(230.0);
             ui.set_max_width(260.0);
             egui::ScrollArea::vertical().max_height(620.0).show(ui, |ui| {
@@ -51,7 +48,6 @@ pub fn main_menu(ui: &mut Ui, s: &Settings, cmds: &mut Vec<Cmd>) {
 
 pub fn context(ui: &mut Ui, ed: &mut Editor, under: &[Id], cmds: &mut Vec<Cmd>) {
     ui.spacing_mut().item_spacing.y = 0.0;
-    ui.spacing_mut().button_padding = egui::vec2(8.0, 4.0);
     if ed.sel.is_empty() {
         for c in [Cmd::Paste, Cmd::SelectAll] {
             item(ui, c, true, None, cmds);
@@ -68,13 +64,13 @@ pub fn context(ui: &mut Ui, ed: &mut Editor, under: &[Id], cmds: &mut Vec<Cmd>) 
     for c in [Cmd::Copy, Cmd::Paste, Cmd::PasteHere] {
         item(ui, c, true, None, cmds);
     }
-    SubMenuButton::new("Copy/paste as").ui(ui, |ui| {
+    sub_menu(ui, "Copy/paste as", |ui| {
         for c in [Cmd::CopySvg, Cmd::CopyPng, Cmd::CopyProps, Cmd::PasteProps] {
             item(ui, c, true, None, cmds);
         }
     });
     if under.len() > 1 {
-        SubMenuButton::new("Select layer").ui(ui, |ui| {
+        sub_menu(ui, "Select layer", |ui| {
             for id in under.iter().filter(|i| ed.doc.has(**i)) {
                 if menu_item(ui, &ed.doc.node(*id).name.clone(), "", Some(ed.is_selected(*id)), true).clicked() {
                     ed.sel = vec![*id];
@@ -100,7 +96,7 @@ pub fn context(ui: &mut Ui, ed: &mut Editor, under: &[Id], cmds: &mut Vec<Cmd>) 
         item(ui, Cmd::Component, n.role == Role::None || !one, None, cmds);
     }
     item(ui, Cmd::Mask, true, None, cmds);
-    SubMenuButton::new("Boolean").ui(ui, |ui| {
+    sub_menu(ui, "Boolean", |ui| {
         for op in [BoolOp::Union, BoolOp::Subtract, BoolOp::Intersect, BoolOp::Exclude] {
             item(ui, Cmd::Bool(op), !inner && (!one || matches!(n.kind, Kind::Boolean(_))), None, cmds);
         }
