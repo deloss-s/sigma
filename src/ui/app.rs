@@ -308,21 +308,25 @@ impl App {
         self.tell(&notes, false);
     }
 
-    /// Keeps the size of the window for the next start. Written once the mouse lets go of the edge.
+    /// Keeps the size and the place of the window for the next start. Written once they stay the same for a moment.
     fn remember_window(&mut self, ctx: &egui::Context) {
-        let Some(new) = ctx.input(|i| {
+        let (new, lost) = ctx.input(|i| {
             let v = i.viewport();
             if v.fullscreen == Some(true) || v.minimized == Some(true) {
-                return None;
+                return (None, false);
             }
-            let maximized = v.maximized == Some(true);
-            let size = v.inner_rect?.size().round();
-            // The size to go back to is the one from before.
-            let size = if maximized { self.shared.settings.window.size } else { [size.x, size.y] };
-            (size[0] >= 100.0 && size[1] >= 100.0).then_some(io::Window { size, maximized })
-        }) else {
+            let new = v.inner_rect.zip(v.outer_rect).map(|(inner, outer)| {
+                let (size, at) = (inner.size().round(), outer.min.round());
+                io::Window { size: [size.x, size.y], place: Some([at.x, at.y]) }
+            });
+            // The screen it was on is not connected any more.
+            (new.filter(|w| w.size[0] >= 100.0 && w.size[1] >= 100.0), new.is_some() && v.monitor_size.is_none())
+        });
+        if lost {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(40.0, 60.0)));
             return;
-        };
+        }
+        let Some(new) = new else { return };
         if new != self.shared.settings.window {
             self.shared.settings.window = new;
             self.window_changed = Some(Instant::now());

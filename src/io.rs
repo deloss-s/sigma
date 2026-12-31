@@ -243,17 +243,18 @@ pub struct Settings {
     pub window: Window,
 }
 
-/// How large the window was, in points. Full screen is not kept.
+/// The size and the place of the window, in points. Full screen is not kept.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(default)]
 pub struct Window {
     pub size: [f32; 2],
-    pub maximized: bool,
+    /// Of the top left corner. `None` before the first start.
+    pub place: Option<[f32; 2]>,
 }
 
 impl Default for Window {
     fn default() -> Self {
-        Window { size: [1440.0, 900.0], maximized: false }
+        Window { size: [1440.0, 900.0], place: None }
     }
 }
 

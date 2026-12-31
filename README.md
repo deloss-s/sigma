@@ -37,7 +37,7 @@ Text in a font that is not installed keeps its look but becomes shapes, and Sigm
 ## Where the data is
 
 - `~/Library/Application Support/Sigma/Drafts`: files that were not saved anywhere else
-- `~/Library/Application Support/Sigma/settings.json`: settings, recent files, folders and the size of the window
+- `~/Library/Application Support/Sigma/settings.json`: settings, recent files, folders and the size and place of the window
 
 Folders on the start screen only sort the files: on the disk every file stays where it is.
 
