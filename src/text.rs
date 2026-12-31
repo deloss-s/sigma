@@ -217,6 +217,11 @@ pub fn layout_data(id: Id, t: &TextData, w: f64, h: f64) -> Rc<TextLayout> {
     })
 }
 
+/// A text that is shown once and not kept.
+pub fn once(t: &TextData) -> TextLayout {
+    ENGINE.with_borrow_mut(|e| build(e, t, 0.0, 0.0))
+}
+
 pub fn layout(n: &Node) -> Option<Rc<TextLayout>> {
     n.text().map(|t| layout_data(n.id, t, n.w, n.h))
 }
@@ -312,6 +317,12 @@ impl skrifa::outline::OutlinePen for Pen {
     }
 }
 
+pub fn glyph(o: &skrifa::outline::OutlineGlyph, size: skrifa::instance::Size, at: skrifa::instance::LocationRef) -> Option<BezPath> {
+    let mut pen = Pen(BezPath::new());
+    o.draw((size, at), &mut pen).ok()?;
+    Some(pen.0)
+}
+
 /// The letters as paths, with the color of each stretch.
 pub fn outlines(l: &TextLayout) -> Vec<(BezPath, Option<Color>)> {
     let out = RefCell::new(vec![]);
@@ -324,11 +335,9 @@ pub fn outlines(l: &TextLayout) -> Vec<(BezPath, Option<Color>)> {
             let mut path = BezPath::new();
             for (id, x, y) in &g.glyphs {
                 let Some(o) = all.get(skrifa::GlyphId::new(*id)) else { continue };
-                let mut pen = Pen(BezPath::new());
-                let settings = (skrifa::instance::Size::new(g.size), skrifa::instance::LocationRef::new(&coords));
-                if o.draw(settings, &mut pen).is_ok() {
+                if let Some(p) = glyph(&o, skrifa::instance::Size::new(g.size), skrifa::instance::LocationRef::new(&coords)) {
                     let t = Affine::translate((*x as f64, *y as f64)) * g.skew.unwrap_or(Affine::IDENTITY);
-                    path.extend(t * pen.0);
+                    path.extend(t * p);
                 }
             }
             out.borrow_mut().push((path, g.ink));

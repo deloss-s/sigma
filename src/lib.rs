@@ -2,6 +2,7 @@ pub mod geom;
 pub mod layout;
 pub mod model;
 pub mod render;
+pub mod sample;
 pub mod text;
 pub mod editor;
 pub mod io;

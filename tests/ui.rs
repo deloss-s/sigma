@@ -684,3 +684,47 @@ fn rows_of_the_file_menu_are_in_line() {
     assert_eq!(h.get_all_by_label("New folder").count(), 2);
     shot(&mut h, "33-menu");
 }
+
+#[test]
+fn a_font_is_found_by_a_part_of_its_name_and_installed() {
+    let mut h = start("choose");
+    publish("Bungee Shade", "bungeeshade");
+    assert!(!sigma::text::families().iter().any(|f| f == "Bungee Shade"), "this test needs a font that is not here");
+    let samples = std::path::PathBuf::from(std::env::var_os("SIGMA_FONTS").unwrap()).join("samples");
+    std::fs::create_dir_all(&samples).unwrap();
+    std::fs::copy("/System/Library/Fonts/Supplemental/Georgia.ttf", samples.join("bungeeshade.ttf")).unwrap();
+    key(&mut h, Modifiers::NONE, Key::T);
+    let p = at(&mut h, 0.0, 0.0);
+    click_px(&mut h, p);
+    write(&mut h, "Shows");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    let family = |h: &mut H| one(h).text().unwrap().runs[0].style.family.clone();
+    let open = |h: &mut H| {
+        let p = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Font").rect().center();
+        click_px(h, p);
+        h.run_steps(3);
+    };
+    open(&mut h);
+    shot(&mut h, "40-fonts");
+    write(&mut h, "georg");
+    press(&mut h, "Font Georgia");
+    h.run_steps(3);
+    assert_eq!(family(&mut h), "Georgia");
+    open(&mut h);
+    press(&mut h, "Kind Display");
+    h.run_steps(2);
+    // With a slip.
+    write(&mut h, "bunge shaed");
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.step();
+    }
+    shot(&mut h, "41-search");
+    press(&mut h, "Font Bungee Shade");
+    wait_for_fonts(&mut h);
+    assert_eq!(family(&mut h), "Bungee Shade");
+    assert!(h.query_by_label("Kind Display").is_none(), "the list is closed");
+    shot(&mut h, "42-chosen");
+    key(&mut h, CMD, Key::Z);
+    assert_eq!(family(&mut h), "Georgia");
+}

@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/auto-layout.webp" width="800" alt="A frame with auto layout, the layers on the left and the properties on the right"></p>
 
-Sigma works without an account, a server or the network: every document is a file on the disk. The one thing it loads, and only when you ask for it, is a font from Google Fonts. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
+Sigma works without an account, a server or the network: every document is a file on the disk. The one thing it loads is fonts: the samples in the list when you look through Google Fonts, and the families you choose. Written in Rust, drawn by the graphics card (`egui`, `vello`), with no browser inside.
 
 ## What it does
 
