@@ -4,11 +4,13 @@
 mod mac;
 
 fn main() -> eframe::Result {
+    let window = sigma::io::Settings::load().window;
     let viewport = egui::ViewportBuilder::default()
         .with_title("Sigma")
         // An empty icon keeps the one of the bundle in the Dock.
         .with_icon(egui::IconData::default())
-        .with_inner_size([1440.0, 900.0])
+        .with_inner_size(window.size)
+        .with_maximized(window.maximized)
         .with_min_inner_size([900.0, 560.0])
         .with_fullsize_content_view(true)
         .with_titlebar_shown(false)

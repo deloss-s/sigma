@@ -549,11 +549,13 @@ fn files_go_into_folders_and_the_theme_is_in_the_settings() {
     press(&mut h, "Settings");
     h.run_steps(2);
     shot(&mut h, "15-settings");
-    press(&mut h, "Dark");
+    press(&mut h, "Theme Dark");
     assert_eq!(h.state().shared.settings.dark, Some(true));
     h.run_steps(3);
     shot(&mut h, "16-dark");
-    press(&mut h, "Settings");
-    press(&mut h, "Auto, like the system");
+    h.get_by_label(concat!("Sigma ", env!("CARGO_PKG_VERSION")));
+    press(&mut h, "Theme Auto");
     assert_eq!(h.state().shared.settings.dark, None);
+    press(&mut h, "Folder Films");
+    assert!(h.query_by_label("Theme Auto").is_none());
 }

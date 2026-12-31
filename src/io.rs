@@ -240,11 +240,26 @@ pub struct Settings {
     pub pixel_grid: bool,
     pub layout_grids: bool,
     pub nudge: f64,
+    pub window: Window,
+}
+
+/// How large the window was, in points. Full screen is not kept.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(default)]
+pub struct Window {
+    pub size: [f32; 2],
+    pub maximized: bool,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Window { size: [1440.0, 900.0], maximized: false }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { recent: vec![], folders: vec![], dark: None, snap_objects: true, snap_pixels: true, rulers: false, pixel_grid: true, layout_grids: true, nudge: 10.0 }
+        Settings { recent: vec![], folders: vec![], dark: None, snap_objects: true, snap_pixels: true, rulers: false, pixel_grid: true, layout_grids: true, nudge: 10.0, window: Window::default() }
     }
 }
 

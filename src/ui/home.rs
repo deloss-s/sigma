@@ -19,6 +19,8 @@ pub struct Home {
     pictures: HashMap<PathBuf, (SystemTime, Option<egui::TextureHandle>)>,
     /// The folder that is open, or all files.
     pub folder: Option<String>,
+    /// The page of settings is open instead of the files.
+    pub settings: bool,
     rename: Option<String>,
     /// To be named from the next frame on: the click that made it would take the focus from the field.
     fresh: Option<String>,
@@ -95,8 +97,9 @@ fn sidebar(ui: &mut Ui, home: &mut Home, sh: &mut Shared) {
     ui.spacing_mut().item_spacing.y = 2.0;
     let bottom = 46.0;
     egui::ScrollArea::vertical().max_height(ui.available_height() - bottom).auto_shrink([false, false]).show(ui, |ui| {
-        let r = row(ui, Icon::LayoutGrid, "All files", "All files", None, home.folder.is_none());
+        let r = row(ui, Icon::LayoutGrid, "All files", "All files", None, home.folder.is_none() && !home.settings);
         if r.clicked() {
+            home.settings = false;
             home.folder = None;
         }
         ui.add_space(12.0);
@@ -105,6 +108,7 @@ fn sidebar(ui: &mut Ui, home: &mut Home, sh: &mut Shared) {
             small(ui, "Folders");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, Icon::FolderPlus, "New folder", false).clicked() {
+                    home.settings = false;
                     home.folder = Some(new_folder(home, sh));
                 }
             });
@@ -128,6 +132,7 @@ fn sidebar(ui: &mut Ui, home: &mut Home, sh: &mut Shared) {
             let open = home.folder.as_deref() == Some(&*f.name);
             let r = row(ui, if open { Icon::FolderOpen } else { Icon::Folder }, &format!("Folder {}", f.name), &f.name, Some(count), open);
             if r.clicked() {
+                home.settings = false;
                 home.folder = Some(f.name.clone());
             }
             if r.double_clicked() {
@@ -141,23 +146,42 @@ fn sidebar(ui: &mut Ui, home: &mut Home, sh: &mut Shared) {
     });
     let place = Rect::from_min_max(Pos2::new(ui.max_rect().left(), ui.max_rect().bottom() - 30.0), ui.max_rect().right_bottom());
     ui.painter().hline(ui.max_rect().x_range(), place.top() - 8.0, Stroke::new(1.0, t.border));
-    let r = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| row(ui, Icon::Settings, "Settings", "Settings", None, false)).inner;
-    egui::Popup::menu(&r).align(egui::RectAlign::TOP_START).width(200.0).show(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            small(ui, "Theme");
-        });
-        ui.add_space(3.0);
-        for (label, dark) in [("Auto, like the system", None), ("Light", Some(false)), ("Dark", Some(true))] {
-            if menu_item(ui, label, "", Some(sh.settings.dark == dark), true).clicked() {
+    let r = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| row(ui, Icon::Settings, "Settings", "Settings", None, home.settings)).inner;
+    if r.clicked() {
+        home.settings = true;
+        home.folder = None;
+    }
+}
+
+fn settings_page(ui: &mut Ui, sh: &mut Shared) {
+    let t = theme(ui);
+    let page = ui.max_rect();
+    ui.label(egui::RichText::new("Settings").font(bold(22.0)));
+    ui.add_space(22.0);
+    ui.label(egui::RichText::new("Theme").font(bold(13.0)));
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        for (icon, label, about, dark) in [(Icon::Monitor, "Auto", "Like the system", None), (Icon::Sun, "Light", "Always light", Some(false)), (Icon::Moon, "Dark", "Always dark", Some(true))] {
+            let (rect, r) = ui.allocate_exact_size(vec2(170.0, 60.0), Sense::click());
+            let on = sh.settings.dark == dark;
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, format!("Theme {label}")));
+            ui.painter().rect_filled(rect, 8.0, if on { t.accent_soft } else if r.hovered() { t.hover } else { t.field });
+            if on {
+                ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+            }
+            icon_text(ui, Pos2::new(rect.left() + 26.0, rect.center().y), icon, 18.0, if on { t.accent } else { t.muted });
+            ui.painter().text(rect.left_top() + vec2(48.0, 14.0), egui::Align2::LEFT_TOP, label, bold(12.5), t.text);
+            ui.painter().text(rect.left_top() + vec2(48.0, 32.0), egui::Align2::LEFT_TOP, about, body(11.0), t.muted);
+            if r.clicked() {
                 sh.settings.dark = dark;
                 sh.settings.save();
                 super::app::apply_theme(ui.ctx(), &sh.settings);
-                ui.close();
             }
         }
     });
+    let version = Rect::from_min_max(Pos2::new(page.left(), page.bottom() - 18.0), page.right_bottom());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(version), |ui| small(ui, concat!("Sigma ", env!("CARGO_PKG_VERSION"))));
 }
 
 fn folder_menu(r: &egui::Response, name: &str, home: &mut Home, sh: &mut Shared) {
@@ -216,6 +240,10 @@ pub fn show(ui: &mut Ui, home: &mut Home, sh: &mut Shared, open: &mut Option<Pat
     let all = home.files.get_or_insert_with(|| find(&sh.settings.recent)).clone();
     let side = egui::Frame::NONE.fill(t.panel).inner_margin(egui::Margin::symmetric(10, 14));
     egui::Panel::left("folders").exact_size(220.0).resizable(false).frame(side).show(ui, |ui| sidebar(ui, home, sh));
+    if home.settings {
+        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(40, 28)).show(ui, |ui| settings_page(ui, sh));
+        return;
+    }
     let folder = home.folder.clone();
     let files: Vec<_> = all.iter().filter(|f| folder.is_none() || sh.settings.folder_of(&f.0) == folder.as_deref()).cloned().collect();
     let mut refresh = false;

@@ -77,6 +77,7 @@ pub struct App {
     shortcuts: bool,
     /// Of the Figma files opened so far. A paste from Figma only names its pictures.
     pictures: crate::figma::Pictures,
+    window_changed: Option<Instant>,
 }
 
 impl App {
@@ -103,6 +104,7 @@ impl App {
             actions: None,
             shortcuts: false,
             pictures: Default::default(),
+            window_changed: None,
         }
     }
 
@@ -304,6 +306,36 @@ impl App {
         self.active = Some(i);
         self.save_now(i);
         self.tell(&notes, false);
+    }
+
+    /// Keeps the size of the window for the next start. Written once the mouse lets go of the edge.
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        let Some(new) = ctx.input(|i| {
+            let v = i.viewport();
+            if v.fullscreen == Some(true) || v.minimized == Some(true) {
+                return None;
+            }
+            let maximized = v.maximized == Some(true);
+            let size = v.inner_rect?.size().round();
+            // The size to go back to is the one from before.
+            let size = if maximized { self.shared.settings.window.size } else { [size.x, size.y] };
+            (size[0] >= 100.0 && size[1] >= 100.0).then_some(io::Window { size, maximized })
+        }) else {
+            return;
+        };
+        if new != self.shared.settings.window {
+            self.shared.settings.window = new;
+            self.window_changed = Some(Instant::now());
+        }
+        let wait = Duration::from_millis(500);
+        match self.window_changed.map(|t| t.elapsed()) {
+            Some(d) if d >= wait => {
+                self.window_changed = None;
+                self.shared.settings.save();
+            }
+            Some(d) => ctx.request_repaint_after(wait - d),
+            None => {}
+        }
     }
 
     fn tell(&mut self, notes: &crate::figma::Notes, pasted: bool) {
@@ -788,6 +820,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 2.0;
             if icon_button_sized(ui, Icon::House, "Files", self.active.is_none(), vec2(32.0, 28.0), 15.0).clicked() {
                 self.home.refresh();
+                self.home.settings = false;
                 self.active = None;
             }
             let width = ((ui.available_width() - 60.0) / self.tabs.len().max(1) as f32).clamp(60.0, 180.0);
@@ -984,9 +1017,13 @@ impl eframe::App for App {
         }
         self.toast(&ctx);
         self.autosave(&ctx);
+        self.remember_window(&ctx);
     }
 
     fn on_exit(&mut self) {
         self.save_all();
+        if self.window_changed.is_some() {
+            self.shared.settings.save();
+        }
     }
 }
