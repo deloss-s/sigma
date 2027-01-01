@@ -65,7 +65,7 @@ The tests of the window (`tests/ui.rs`) press keys and move the mouse in a windo
 
 1. Raise `version` in `Cargo.toml`, the only place that has it, then commit and push `main`.
 2. `scripts/installers.sh`
-3. `scripts/release.sh` puts the installers on the git server (remote `origin`, Forgejo) and on GitHub (remote `origin-gh`, needs `gh`) as release `v<version>`, checks them, and only then removes the older releases. Tags stay.
+3. `scripts/release.sh` puts the installers on the git server (remote `origin`, Forgejo) and on GitHub (remote `origin-gh`, needs `gh`) as release `v<version>`, checks them, and only then removes the older releases from Forgejo. GitHub keeps all releases. Tags stay everywhere.
 
 ## Known limitations
 

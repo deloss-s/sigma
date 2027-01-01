@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publishes installers/ as release v<version>: on the Forgejo of the remote origin and, if there is
 # a remote origin-gh, on GitHub (needs gh, signed in). The commit must be pushed.
-# The older releases are removed only when every file has arrived whole. Tags stay.
+# Forgejo keeps only this release: the older ones are removed when every file has arrived whole.
+# GitHub keeps all of them. Tags stay everywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -54,7 +55,7 @@ forgejo() {
 }
 
 github() {
-  local gh_repo file name size old
+  local gh_repo file name size
   gh_repo=$(git remote get-url origin-gh 2>/dev/null | sed -nE 's#\.git$##; s#^https://github\.com/##p')
   [ -n "$gh_repo" ] || return 0
   git push -q origin-gh "$tag"
@@ -69,10 +70,6 @@ github() {
     [ "$size" = "$(stat -f %z "$file")" ] || { echo "$name did not arrive whole on GitHub" >&2; exit 1; }
   done
   echo "Uploaded to GitHub"
-  for old in $(gh release list -R "$gh_repo" --limit 50 --json tagName -q ".[] | select(.tagName != \"$tag\") | .tagName"); do
-    gh release delete "$old" -R "$gh_repo" --yes
-    echo "Removed the older GitHub release $old"
-  done
 }
 
 forgejo
