@@ -49,9 +49,10 @@ Needs Command Line Tools (`xcode-select --install`) and Rust (`brew install rust
 
 ```sh
 cargo run --release              # start it
-scripts/installers.sh            # all installers, to installers/
-scripts/installers.sh macos      # only one
+ci-cd-exec/build.sh              # the installer, to installers/
 ```
+
+It installs the tools that are missing, **deletes the old build first**, builds a new one from `main` and cleans up after itself. Downloaded packages and compiled libraries stay for the next build.
 
 ## Test
 
@@ -63,9 +64,15 @@ The tests of the window (`tests/ui.rs`) press keys and move the mouse in a windo
 
 ## Release
 
-1. Raise `version` in `Cargo.toml`, the only place that has it, then commit and push `main`.
-2. `scripts/installers.sh`
-3. `scripts/release.sh` puts the installers on the git server (remote `origin`, Forgejo) and on GitHub (remote `origin-gh`, needs `gh`) as release `v<version>`, checks them, and only then removes the older releases from Forgejo. GitHub keeps all releases. Tags stay everywhere.
+Raise `version` in `Cargo.toml`, the only place that has it, commit, then:
+
+```sh
+ci-cd-exec/push.sh             # or: ci-cd-exec/push.sh "Notes"
+```
+
+It pushes `main` and publishes the installer as release `v<version>` on both git servers, `origin` (Forgejo) and `origin-gh` (GitHub). If `installers/` has no build of this commit, it builds first. Without new notes, the message of the commit that set the version is used. If the version is out already and the app has not changed, only the code is pushed. It needs `jq` and a signed-in `gh`.
+
+Forgejo and this Mac keep only the latest release, GitHub keeps all of them.
 
 ## Known limitations
 
